@@ -145,7 +145,8 @@ def check_commands(root: Path, full: bool = False) -> list[str]:
             cmds.append("npm test --silent")
     elif kind == "python":
         py = _python_for(root)
-        cmds.append(f'"{py}" -m compileall -q -x "(\\.venv|venv|node_modules|\\.git)" .')
+        # -f: always recompile. Without it compileall trusts timestamps to the second and misses quick re-saves.
+        cmds.append(f'"{py}" -m compileall -f -q -x "(\\.venv|venv|node_modules|\\.git)" .')
         if full and (any(root.glob("test*")) or any(root.glob("tests/*.py"))):
             cmds.append(f'"{py}" -m pytest -q -x --no-header')
     return cmds

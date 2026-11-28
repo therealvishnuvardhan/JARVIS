@@ -2,15 +2,54 @@
 
 A personal AI assistant for Windows, powered by Claude. See `JARVIS_Master_Plan.pdf` for the full plan.
 
-**Current stage: Phase 5.** Talk to JARVIS ("Hey JARVIS…", a double clap or Ctrl+Alt+J) or type to it. A sci-fi
-HUD opens when it wakes. It knows your voice, and it can start coding projects, fix errors and watch your code.
+**Current stage: Phase 7.** JARVIS runs in the background from Windows startup. Wake it with "Hey JARVIS", a double
+clap or Ctrl+Alt+J and a WebGL HUD opens; say "goodbye" and it hides again. It knows your voice, codes with you,
+guards your deployments, and handles email, meetings and WhatsApp.
+
+## Always running
+
+```powershell
+.venv\Scripts\python -m jarvis --install      # start with Windows (no console window), and start now
+.venv\Scripts\python -m jarvis --uninstall    # stop starting with Windows
+```
+
+A reactor icon sits by the clock: **Wake JARVIS**, **Pause listening** (mic off), **Open log**, **Settings**,
+**Quit**. Starting JARVIS again (e.g. `jarvis.bat`) just wakes the running one. Output goes to
+`data/logs/console.log` and `data/logs/jarvis.log`.
+
+## DevOps guardian
+
+1. Vercel: create a token at https://vercel.com/account/tokens and add `VERCEL_TOKEN=...` to `.env`
+   (and `VERCEL_TEAM_ID=...` for a team account).
+2. Sites and CI: list them in `config.yaml`:
+   ```yaml
+   devops:
+     sites: ["https://myapp.vercel.app"]
+     github_repos: ["yourname/myapp"]     # GitHub uses your gh CLI login
+   ```
+
+JARVIS then speaks up on its own: "The Vercel production build for shop just failed. Shall I look into it?" Say
+"yes" and it reads the build log, reproduces it locally, fixes it and offers a pull request. Also: "Is my site up?",
+"How are my deployments?", "Roll back shop" (asks first).
+
+## Communication
+
+- **WhatsApp** (WhatsApp Desktop): "Message mom that I'll be home by 8", "Call Ravi on WhatsApp", "Video call mom".
+  Teach it numbers once: "Save mom's number, 98765 43210".
+- **Gmail and Calendar**: one-time setup with `python -m jarvis --google-login` (it prints the steps). Then: "Any
+  important emails?", "Read the one from Amazon", "Reply that I'll pay tomorrow", "What's on my calendar this week?",
+  "Schedule a meet with Ravi tomorrow at 5 about the demo" (creates a Google Meet link and emails the invite).
+
+Everything that sends, schedules or calls asks you first, out loud.
 
 ## HUD
 
-In voice mode a fullscreen HUD opens when JARVIS wakes and minimises when it goes back to sleep (or when it opens
-an app for you). It shows the arc reactor (or a gold holographic globe: press **T**), live system stats (CPU, GPU,
-memory, battery, drives, network), what you said, the reply as it streams, tool activity, the model in use, cost
-and voice ID. Click the reactor to wake JARVIS. It runs in Microsoft Edge's app mode, so there's nothing to install.
+A fullscreen WebGL HUD (Three.js with bloom) opens when JARVIS wakes and hides when it goes back to sleep, when you
+say "goodbye", or when it opens an app for you. The arc reactor reacts to your voice and to what JARVIS is doing
+(press **T** for the gold holographic globe); the labelled ring lights up CODE, WEB, MAIL, DEVOPS… as tools run.
+Side panels show CPU/GPU/network charts, memory, storage, weather (set `hud.weather_city`), the clock, the model and
+cost, and recent activity. Subtitles show only the sentence being spoken. The first wake of a session plays the boot
+sequence. Click the reactor to wake JARVIS. It runs in Edge's app mode, so there's nothing to install.
 For typed mode: `python -m jarvis --hud`. Turn it off with `--no-hud` or `hud.enabled: false`.
 
 ## Developer mode
@@ -158,6 +197,14 @@ jarvis/
   dev/
     projects.py         project detection, checks, editors, backups/undo
     watcher.py          re-checks a project when you save and raises alerts
+  devops/
+    clients.py          Vercel API, GitHub Actions (gh), uptime checks
+    sentinel.py         the background guardian: polls and raises spoken alerts
+  comms/
+    contacts.py         data/contacts.yaml address book
+    google.py           Gmail, Calendar + Meet, Contacts (OAuth)
+    whatsapp.py         WhatsApp Desktop messages and calls
+  service.py            single instance, tray icon, start with Windows
   events.py             event bus (core -> HUD, watchers -> voice)
   tools/
     registry.py         @tool decorator: builds the schema from type hints + docstring
@@ -165,6 +212,8 @@ jarvis/
     apps.py             open/close/list apps (Start menu lookup), open websites
     files.py            find, list and open files
     dev.py              projects, editor, read/write/edit files, commands, checks, watch, undo
+    devops.py           deployments, build logs, rollback, CI, site checks
+    comms.py            contacts, email, calendar/meet, WhatsApp
 tests/                  run with: .venv\Scripts\python -m pytest
 ```
 

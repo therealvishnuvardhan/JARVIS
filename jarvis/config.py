@@ -37,6 +37,20 @@ class Config:
     voice: dict[str, Any] = field(default_factory=lambda: dict(VOICE_DEFAULTS))
     hud: dict[str, Any] = field(default_factory=lambda: dict(HUD_DEFAULTS))
     dev: dict[str, Any] = field(default_factory=lambda: dict(DEV_DEFAULTS))
+    devops: dict[str, Any] = field(default_factory=lambda: dict(DEVOPS_DEFAULTS))
+    comms: dict[str, Any] = field(default_factory=lambda: dict(COMMS_DEFAULTS))
+
+
+DEVOPS_DEFAULTS: dict[str, Any] = {
+    "enabled": True,            # the guardian runs when anything below is set (Vercel needs VERCEL_TOKEN in .env)
+    "sites": [],                # URLs to check for downtime, e.g. ["https://myapp.vercel.app"]
+    "github_repos": [],         # "owner/repo" to watch GitHub Actions on (uses the gh CLI login)
+    "poll_seconds": 60,
+}
+
+COMMS_DEFAULTS: dict[str, Any] = {
+    "default_country_code": "91",   # added to phone numbers saved without one (WhatsApp needs it)
+}
 
 
 HUD_DEFAULTS: dict[str, Any] = {
@@ -46,6 +60,7 @@ HUD_DEFAULTS: dict[str, Any] = {
     "hide_when_idle": True,   # minimise the HUD when JARVIS goes back to sleep
     "port": 8765,
     "hotkey": "ctrl+alt+j",   # wakes JARVIS from anywhere ("" to turn off)
+    "weather_city": "",       # e.g. "Hyderabad": shows the weather panel (Open-Meteo, free, no key)
 }
 
 DEV_DEFAULTS: dict[str, Any] = {
@@ -102,4 +117,6 @@ def load_config(path: Path | None = None) -> Config:
         voice={**VOICE_DEFAULTS, **(raw.get("voice") or {})},
         hud={**HUD_DEFAULTS, **(raw.get("hud") or {})},
         dev={**DEV_DEFAULTS, **(raw.get("dev") or {})},
+        devops={**DEVOPS_DEFAULTS, **(raw.get("devops") or {})},
+        comms={**COMMS_DEFAULTS, **(raw.get("comms") or {})},
     )

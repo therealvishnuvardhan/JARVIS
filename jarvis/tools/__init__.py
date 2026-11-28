@@ -10,7 +10,7 @@ def load_tools(cfg: Config) -> list[Tool]:
     from pathlib import Path
 
     from jarvis.dev import projects
-    from jarvis.tools import apps, dev, files, system  # noqa: F401  (registers tools)
+    from jarvis.tools import apps, comms, dev, devops, files, system  # noqa: F401  (registers tools)
 
     apps.APP_ALIASES.clear()
     apps.APP_ALIASES.update(cfg.apps)
@@ -18,4 +18,5 @@ def load_tools(cfg: Config) -> list[Tool]:
     projects.PROJECTS_ROOT = Path(cfg.dev["projects_root"]).expanduser().resolve()
     projects.EDITOR = cfg.dev["editor"]
     dev.WATCH_INTERVAL = float(cfg.dev["watch_interval"])
+    comms.configure(cfg)
     return all_tools()

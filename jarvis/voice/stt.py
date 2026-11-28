@@ -39,7 +39,7 @@ class Transcriber:
         if device in ("auto", "cuda"):
             try:
                 _add_cuda_dlls()
-                self.model = WhisperModel(model, device="cuda", compute_type="float16")
+                self.model = _load(WhisperModel, model, device="cuda", compute_type="float16")
                 self._run(np.zeros(SILENCE_SAMPLES, dtype=np.float32))  # loads cuDNN now, not mid-request
                 self.device, self.name = "cuda", model
                 return
@@ -47,7 +47,7 @@ class Transcriber:
                 if device == "cuda":
                     raise
                 log.warning("GPU speech recognition unavailable (%s); using the CPU", e)
-        self.model = WhisperModel(cpu_model, device="cpu", compute_type="int8")
+        self.model = _load(WhisperModel, cpu_model, device="cpu", compute_type="int8")
         self.name = cpu_model
 
     def _run(self, audio: np.ndarray):
@@ -62,3 +62,11 @@ class Transcriber:
 
 
 SILENCE_SAMPLES = 16_000
+
+
+def _load(cls, name: str, **kw):
+    """Use the downloaded model without asking the internet first (fast, works offline); download if missing."""
+    try:
+        return cls(name, local_files_only=True, **kw)
+    except Exception:
+        return cls(name, **kw)

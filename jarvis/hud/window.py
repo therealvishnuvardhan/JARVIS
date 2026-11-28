@@ -32,13 +32,16 @@ def _edge() -> str | None:
     return shutil.which("msedge")
 
 
-def _find_window() -> int | None:
+def _find_window(include_hidden: bool = False) -> int | None:
     import win32gui
     found: list[int] = []
 
     def check(hwnd, _):
-        if win32gui.IsWindowVisible(hwnd) and TITLE in win32gui.GetWindowText(hwnd):
-            found.append(hwnd)
+        if TITLE in win32gui.GetWindowText(hwnd) and (include_hidden or win32gui.IsWindowVisible(hwnd)):
+            # Edge has helper windows with the same title and no size; skip those.
+            l, t, r, b = win32gui.GetWindowRect(hwnd)
+            if r - l > 200 and b - t > 200:
+                found.append(hwnd)
     win32gui.EnumWindows(check, None)
     return found[0] if found else None
 
@@ -50,7 +53,7 @@ class HudWindow:
 
     def open(self) -> None:
         """Start the HUD window (if it isn't already open)."""
-        if _find_window():
+        if _find_window(include_hidden=True):
             return
         edge = _edge()
         if not edge:
@@ -73,7 +76,7 @@ class HudWindow:
         import win32con
         import win32gui
         with self._lock:
-            hwnd = _find_window()
+            hwnd = _find_window(include_hidden=True)
             if not hwnd:
                 self.open()
                 for _ in range(40):
@@ -83,7 +86,9 @@ class HudWindow:
                 if not hwnd:
                     return
             try:
-                win32gui.ShowWindow(hwnd, win32con.SW_RESTORE)
+                win32gui.ShowWindow(hwnd, win32con.SW_SHOW)
+                if win32gui.IsIconic(hwnd):
+                    win32gui.ShowWindow(hwnd, win32con.SW_RESTORE)
                 # Windows only lets the foreground app take focus; a tap of Alt lifts that restriction.
                 win32api.keybd_event(win32con.VK_MENU, 0, 0, 0)
                 win32api.keybd_event(win32con.VK_MENU, 0, win32con.KEYEVENTF_KEYUP, 0)
@@ -94,7 +99,7 @@ class HudWindow:
     def close(self) -> None:
         import win32con
         import win32gui
-        hwnd = _find_window()
+        hwnd = _find_window(include_hidden=True)
         if hwnd:
             try:
                 win32gui.PostMessage(hwnd, win32con.WM_CLOSE, 0, 0)
@@ -102,12 +107,24 @@ class HudWindow:
                 pass
 
     def hide(self) -> None:
-        """Minimize the HUD (it keeps running, so it reappears instantly)."""
+        """Hide the HUD completely (not even in the taskbar). It keeps running, so it reappears instantly."""
         import win32con
         import win32gui
-        hwnd = _find_window()
+        hwnd = _find_window(include_hidden=True)
         if hwnd:
             try:
-                win32gui.ShowWindow(hwnd, win32con.SW_MINIMIZE)
+                win32gui.ShowWindow(hwnd, win32con.SW_HIDE)
             except Exception as e:
-                log.debug("couldn't minimize HUD: %s", e)
+                log.debug("couldn't hide HUD: %s", e)
+
+    def open_hidden(self) -> None:
+        """Start the HUD window and hide it as soon as it appears (for running in the background)."""
+        self.open()
+
+        def hide_when_ready() -> None:
+            for _ in range(100):
+                time.sleep(0.1)
+                if _find_window():
+                    self.hide()
+                    return
+        threading.Thread(target=hide_when_ready, daemon=True).start()

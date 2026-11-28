@@ -1,381 +1,609 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>J.A.R.V.I.S. HUD</title>
 <style>
+  @font-face { font-family: Orbitron; src: url(/static/fonts/orbitron-latin-500-normal.woff2) format("woff2"); font-weight: 500; }
+  @font-face { font-family: Orbitron; src: url(/static/fonts/orbitron-latin-700-normal.woff2) format("woff2"); font-weight: 700; }
+  @font-face { font-family: Rajdhani; src: url(/static/fonts/rajdhani-latin-500-normal.woff2) format("woff2"); font-weight: 500; }
+  @font-face { font-family: Rajdhani; src: url(/static/fonts/rajdhani-latin-600-normal.woff2) format("woff2"); font-weight: 600; }
+  @font-face { font-family: TechMono; src: url(/static/fonts/share-tech-mono-latin-400-normal.woff2) format("woff2"); }
+
   :root {
-    --fg: #7fe9ff; --hi: #c9f6ff; --dim: #2d7f99; --line: rgba(80, 210, 255, .28); --glow: rgba(60, 200, 255, .55);
-    --bg0: #01060d; --bg1: #031524; --warn: #ffb547; --bad: #ff4d5e; --ok: #5dffb0;
-    --font: "Bahnschrift", "Segoe UI", system-ui, sans-serif; --mono: "Cascadia Mono", "Consolas", monospace;
+    --c: #45d6ff; --c-rgb: 69, 214, 255; --hi: #dff8ff; --dim: #2a7896; --deep: #0c3550;
+    --bg: #020a14; --panel: rgba(4, 22, 38, .55); --line: rgba(var(--c-rgb), .22); --line2: rgba(var(--c-rgb), .5);
+    --warn: #ffb547; --bad: #ff5468; --ok: #52ffb8;
   }
   body[data-theme="hologram"] {
-    --fg: #ffc46b; --hi: #fff0d1; --dim: #9a6a24; --line: rgba(255, 180, 80, .26); --glow: rgba(255, 170, 60, .55);
-    --bg0: #070401; --bg1: #1a0e02;
+    --c: #ffbe55; --c-rgb: 255, 190, 85; --hi: #fff2da; --dim: #94682a; --deep: #3a2608; --bg: #0a0602; --panel: rgba(30, 18, 4, .5);
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  html, body { height: 100%; overflow: hidden; }
-  body {
-    background: radial-gradient(ellipse at center, var(--bg1) 0%, var(--bg0) 70%);
-    color: var(--fg); font-family: var(--font); letter-spacing: .04em; user-select: none; cursor: default;
-  }
-  #bg, #core { position: absolute; inset: 0; width: 100%; height: 100%; }
-  #core { cursor: pointer; }
-  .hud { position: absolute; inset: 0; display: grid; pointer-events: none;
-         grid-template: "head head head" 86px "left mid right" 1fr "foot foot foot" 170px / 330px 1fr 360px; gap: 0 18px; padding: 18px 26px; }
-  .hud > * { pointer-events: auto; }
-  header { grid-area: head; display: flex; align-items: flex-start; justify-content: space-between; }
-  .brand b { font-size: 26px; letter-spacing: .38em; color: var(--hi); text-shadow: 0 0 12px var(--glow); }
-  .brand small { display: block; font-size: 11px; letter-spacing: .3em; color: var(--dim); margin-top: 4px; }
-  .clock { text-align: center; }
-  .clock .t { font-size: 44px; font-weight: 300; color: var(--hi); text-shadow: 0 0 16px var(--glow); line-height: 1; }
-  .clock .d { font-size: 12px; letter-spacing: .35em; color: var(--dim); margin-top: 6px; text-transform: uppercase; }
-  .chips { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; max-width: 420px; }
-  .chip { border: 1px solid var(--line); padding: 5px 10px; font-size: 11px; letter-spacing: .18em; text-transform: uppercase;
-          background: rgba(0,0,0,.25); clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px); }
-  .chip em { font-style: normal; color: var(--hi); }
+  html, body { height: 100%; overflow: hidden; background: var(--bg); }
+  body { color: var(--c); font-family: Rajdhani, "Segoe UI", sans-serif; font-weight: 500; user-select: none; cursor: default; }
 
-  .panel { position: relative; border: 1px solid var(--line); background: linear-gradient(180deg, rgba(0,0,0,.35), rgba(0,0,0,.15));
-           padding: 14px 16px; margin-bottom: 14px;
-           clip-path: polygon(14px 0, 100% 0, 100% calc(100% - 14px), calc(100% - 14px) 100%, 0 100%, 0 14px); }
-  .panel h3 { font-size: 11px; font-weight: 600; letter-spacing: .4em; color: var(--dim); margin-bottom: 12px; display: flex; justify-content: space-between; }
-  .panel h3::after { content: ""; flex: 1; height: 1px; background: var(--line); margin: 6px 0 0 12px; }
-  aside.left { grid-area: left; overflow: hidden; }
-  aside.right { grid-area: right; display: flex; flex-direction: column; overflow: hidden; }
-  .stat { margin-bottom: 11px; }
-  .stat .row { display: flex; justify-content: space-between; font-size: 12px; letter-spacing: .15em; margin-bottom: 4px; }
-  .stat .row span:last-child { color: var(--hi); font-family: var(--mono); letter-spacing: 0; }
-  .bar { height: 5px; background: rgba(255,255,255,.06); position: relative; overflow: hidden; }
-  .bar i { position: absolute; inset: 0 auto 0 0; width: 0; background: linear-gradient(90deg, var(--dim), var(--fg));
-           box-shadow: 0 0 10px var(--glow); transition: width .8s ease; }
-  .bar.hot i { background: linear-gradient(90deg, #a33, var(--bad)); }
-  .mini { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; font-size: 11px; letter-spacing: .12em; color: var(--dim); }
-  .mini b { display: block; font-family: var(--mono); font-weight: 400; font-size: 15px; color: var(--hi); letter-spacing: 0; }
+  /* ---------- backdrop ---------- */
+  #backdrop { position: fixed; inset: 0; z-index: 0;
+    background:
+      radial-gradient(ellipse 60% 55% at 50% 47%, rgba(var(--c-rgb), .10), transparent 70%),
+      radial-gradient(ellipse at center, transparent 45%, rgba(0,0,0,.75) 100%),
+      linear-gradient(rgba(var(--c-rgb), .045) 1px, transparent 1px) 0 0 / 34px 34px,
+      linear-gradient(90deg, rgba(var(--c-rgb), .045) 1px, transparent 1px) 0 0 / 34px 34px,
+      var(--bg); }
+  #scan { position: fixed; inset: 0; z-index: 50; pointer-events: none;
+    background: repeating-linear-gradient(0deg, rgba(255,255,255,.012) 0 1px, transparent 1px 3px); }
+  #gl { position: fixed; z-index: 1; left: 50%; top: 43%; transform: translate(-50%, -50%);
+        -webkit-mask-image: radial-gradient(circle, #000 62%, transparent 71%); mask-image: radial-gradient(circle, #000 62%, transparent 71%); }
 
-  .log { flex: 1; overflow: hidden; display: flex; flex-direction: column-reverse; gap: 6px; }
-  .log div { font-size: 12px; line-height: 1.35; padding: 6px 8px 6px 10px; border-left: 2px solid var(--dim); background: rgba(0,0,0,.25);
-             font-family: var(--mono); letter-spacing: 0; animation: slide .35s ease; word-break: break-word; }
-  .log div.ok { border-color: var(--ok); } .log div.bad { border-color: var(--bad); color: #ffb3ba; }
-  .log div.esc { border-color: #c77dff; color: #e4c8ff; } .log div.alert { border-color: var(--warn); color: var(--warn); }
-  .log div small { display: block; color: var(--dim); font-size: 10px; }
-  @keyframes slide { from { opacity: 0; transform: translateX(20px); } }
+  /* ---------- labelled ring ---------- */
+  #ring { position: fixed; z-index: 2; left: 50%; top: 43%; width: 0; height: 0; }
+  #ring span { position: absolute; transform: translate(-50%, -50%); font: 700 11px Orbitron; letter-spacing: .2em;
+               color: rgba(var(--c-rgb), .78); text-shadow: 0 0 6px rgba(0,0,0,.9), 0 0 8px rgba(var(--c-rgb), .35);
+               transition: color .4s, text-shadow .4s; white-space: nowrap; }
+  #ring span.on { color: var(--hi); text-shadow: 0 0 10px var(--c), 0 0 22px var(--c); }
 
-  main { grid-area: mid; position: relative; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; pointer-events: none; }
-  .status { font-size: 15px; letter-spacing: .6em; color: var(--hi); text-shadow: 0 0 10px var(--glow); margin-bottom: 4px; }
-  .sub { font-size: 11px; letter-spacing: .3em; color: var(--dim); min-height: 14px; }
+  /* ---------- status under the core ---------- */
+  #status { position: fixed; z-index: 3; left: 50%; top: calc(43% + var(--core) * .5 + 2px); transform: translateX(-50%); text-align: center; }
+  #status .s { font: 700 13px Orbitron; letter-spacing: .5em; color: var(--hi); text-shadow: 0 0 14px rgba(var(--c-rgb), .8); }
+  #status .s::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--c);
+                       box-shadow: 0 0 10px var(--c); margin: 0 14px 2px 0; animation: blink 1.6s infinite; }
+  #status .pg { font: 500 13px Rajdhani; letter-spacing: .22em; color: var(--c); opacity: .85; margin-top: 6px; min-height: 16px; text-transform: uppercase; }
+  @keyframes blink { 50% { opacity: .25; } }
 
-  footer { grid-area: foot; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; padding-bottom: 6px; }
-  .you { font-size: 15px; color: var(--dim); letter-spacing: .06em; min-height: 22px; max-width: 1100px; text-align: center; }
-  .you b { color: var(--fg); font-weight: 600; letter-spacing: .25em; margin-right: 8px; }
-  .reply { font-size: 21px; color: var(--hi); max-width: 1100px; text-align: center; line-height: 1.4; margin-top: 8px; min-height: 30px;
-           text-shadow: 0 0 14px var(--glow); max-height: 118px; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; }
+  /* ---------- subtitles ---------- */
+  #subs { position: fixed; z-index: 4; left: 50%; bottom: 4.5vh; transform: translateX(-50%); width: min(900px, 48vw); text-align: center; pointer-events: none; }
+  #you { font: 600 13px Rajdhani; letter-spacing: .28em; text-transform: uppercase; color: var(--dim); min-height: 18px;
+         transition: opacity .6s; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #you b { color: var(--c); margin-right: 10px; }
+  #say { font: 500 25px Rajdhani; line-height: 1.3; color: var(--hi); min-height: 66px; margin-top: 6px;
+         text-shadow: 0 0 18px rgba(var(--c-rgb), .55); transition: opacity .35s, transform .35s;
+         display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  #say.out { opacity: 0; transform: translateY(6px); }
 
-  #alert { position: absolute; top: 108px; left: 50%; transform: translate(-50%, -30px); opacity: 0; transition: all .4s ease; pointer-events: none;
-           border: 1px solid var(--bad); background: rgba(60, 0, 8, .82); color: #ffd0d5; padding: 14px 28px; min-width: 520px; text-align: center;
-           box-shadow: 0 0 40px rgba(255, 50, 70, .45); clip-path: polygon(16px 0, 100% 0, 100% calc(100% - 16px), calc(100% - 16px) 100%, 0 100%, 0 16px); }
+  /* ---------- panels ---------- */
+  .col { position: fixed; z-index: 5; top: 2.2vh; bottom: 2.2vh; width: 22.5vw; min-width: 300px; display: flex; flex-direction: column; gap: 1.4vh;
+         transition: transform .9s cubic-bezier(.2,.8,.2,1), opacity .9s; }
+  .col.left { left: 1.6vw; } .col.right { right: 1.6vw; }
+  body.booting .col.left { transform: translateX(-110%); opacity: 0; }
+  body.booting .col.right { transform: translateX(110%); opacity: 0; }
+  body.booting #ring, body.booting #status, body.booting #subs, body.booting #idcard { opacity: 0; }
+  #ring, #status, #subs, #idcard { transition: opacity 1s ease .4s; }
+
+  .p { position: relative; background: var(--panel); border: 1px solid var(--line); padding: 10px 14px 12px;
+       backdrop-filter: blur(2px); box-shadow: inset 0 0 30px rgba(var(--c-rgb), .04); }
+  .p::before, .p::after { content: ""; position: absolute; width: 12px; height: 12px; border: 2px solid var(--c); opacity: .8; }
+  .p::before { top: -2px; left: -2px; border-right: 0; border-bottom: 0; }
+  .p::after { bottom: -2px; right: -2px; border-left: 0; border-top: 0; }
+  .p h4 { font: 600 10px Orbitron; letter-spacing: .32em; color: var(--dim); display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+  .p h4::after { content: ""; flex: 1; height: 1px; background: linear-gradient(90deg, var(--line2), transparent); }
+  .p h4 em { font-style: normal; color: var(--c); }
+  .big { font: 700 30px Orbitron; color: var(--hi); text-shadow: 0 0 14px rgba(var(--c-rgb), .5); line-height: 1; }
+  .big small { font-size: 13px; color: var(--c); margin-left: 3px; }
+  .kv { display: grid; grid-template-columns: 1fr auto; gap: 3px 10px; font: 13px TechMono; color: var(--dim); }
+  .kv b { font-weight: 400; color: var(--hi); text-align: right; }
+  .row { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
+  canvas.chart { display: block; width: 100%; height: 58px; margin-top: 6px; }
+  .bars { display: grid; gap: 7px; }
+  .bar { font: 12px TechMono; color: var(--dim); }
+  .bar div { display: flex; justify-content: space-between; margin-bottom: 3px; } .bar b { font-weight: 400; color: var(--hi); }
+  .bar i { display: block; height: 4px; background: rgba(var(--c-rgb), .1); position: relative; overflow: hidden; }
+  .bar i::after { content: ""; position: absolute; inset: 0; width: var(--w, 0%); background: linear-gradient(90deg, var(--deep), var(--c));
+                  box-shadow: 0 0 8px var(--c); transition: width .8s; }
+  .bar.hot i::after { background: linear-gradient(90deg, #5a1520, var(--bad)); }
+  .grow { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+
+  #clock .t { font: 700 46px Orbitron; color: var(--hi); letter-spacing: .04em; text-shadow: 0 0 20px rgba(var(--c-rgb), .6); line-height: 1; }
+  #clock .t small { font-size: 18px; color: var(--c); margin-left: 6px; }
+  #clock .d { font: 600 11px Orbitron; letter-spacing: .2em; white-space: nowrap; color: var(--dim); margin-top: 8px; text-transform: uppercase; }
+  #weather .now { display: flex; align-items: center; gap: 14px; }
+  #weather .cond { font: 600 16px Rajdhani; color: var(--hi); letter-spacing: .1em; text-transform: uppercase; }
+  #weather .where { font: 12px TechMono; color: var(--dim); }
+  #weather .fc { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px; font: 12px TechMono; color: var(--dim); }
+  #weather .fc b { display: block; color: var(--hi); font-weight: 400; font-size: 14px; }
+
+  #log { display: flex; flex-direction: column; gap: 5px; overflow: hidden; }
+  #log div { display: flex; gap: 8px; align-items: baseline; font: 13px TechMono; color: var(--c); animation: in .4s ease; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #log div::before { content: "›"; color: var(--dim); }
+  #log div.ok::before { content: "✓"; color: var(--ok); } #log div.bad::before { content: "✕"; color: var(--bad); }
+  #log div.esc::before { content: "◆"; color: #c58bff; } #log div.alert::before { content: "!"; color: var(--warn); }
+  #log div time { color: var(--dim); font-size: 11px; }
+  @keyframes in { from { opacity: 0; transform: translateX(14px); } }
+
+  /* ---------- identity card ---------- */
+  #idcard { position: fixed; z-index: 5; top: 2.2vh; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 14px;
+            padding: 8px 22px 8px 10px; }
+  #idcard .av { width: 46px; height: 46px; border-radius: 50%; border: 1px solid var(--line2); display: grid; place-items: center;
+                box-shadow: 0 0 16px rgba(var(--c-rgb), .35), inset 0 0 12px rgba(var(--c-rgb), .3); }
+  #idcard .av svg { width: 30px; height: 30px; }
+  #idcard .n { font: 700 15px Orbitron; letter-spacing: .3em; color: var(--hi); }
+  #idcard .u { font: 12px TechMono; color: var(--dim); margin-top: 3px; } #idcard .u b { color: var(--c); font-weight: 400; }
+
+  /* ---------- alert ---------- */
+  #alert { position: fixed; z-index: 20; top: 11vh; left: 50%; transform: translate(-50%, -20px); opacity: 0; transition: all .45s; width: min(640px, 44vw);
+           border: 1px solid var(--bad); background: rgba(50, 4, 12, .85); padding: 14px 22px; text-align: center; pointer-events: none;
+           box-shadow: 0 0 50px rgba(255, 60, 80, .35); }
   #alert.on { opacity: 1; transform: translate(-50%, 0); }
-  #alert b { display: block; letter-spacing: .45em; color: var(--bad); font-size: 13px; margin-bottom: 6px; }
-  body.alerting { animation: redpulse 1.2s ease-in-out 3; }
-  @keyframes redpulse { 50% { box-shadow: inset 0 0 160px rgba(255, 40, 60, .35); } }
+  #alert b { display: block; font: 700 12px Orbitron; letter-spacing: .4em; color: var(--bad); margin-bottom: 6px; }
+  #alert span { font: 15px Rajdhani; color: #ffd6db; white-space: pre-line; }
 
-  #boot { position: absolute; inset: 0; background: var(--bg0); display: flex; align-items: center; justify-content: center; flex-direction: column;
-          z-index: 10; transition: opacity .8s ease; font-family: var(--mono); }
-  #boot.done { opacity: 0; pointer-events: none; }
-  #boot h1 { font-family: var(--font); font-weight: 300; font-size: 54px; letter-spacing: .55em; color: var(--hi); text-shadow: 0 0 24px var(--glow); margin-bottom: 26px; }
-  #boot pre { color: var(--dim); font-size: 13px; min-height: 190px; width: 560px; line-height: 1.6; }
-  #boot pre i { color: var(--ok); font-style: normal; }
-  .scan { position: absolute; inset: 0; pointer-events: none; z-index: 5;
-          background: repeating-linear-gradient(0deg, rgba(255,255,255,.018) 0 1px, transparent 1px 3px); }
-  .corner { position: absolute; width: 60px; height: 60px; border: 2px solid var(--line); pointer-events: none; }
-  .corner.tl { top: 8px; left: 8px; border-right: 0; border-bottom: 0; } .corner.tr { top: 8px; right: 8px; border-left: 0; border-bottom: 0; }
-  .corner.bl { bottom: 8px; left: 8px; border-right: 0; border-top: 0; } .corner.br { bottom: 8px; right: 8px; border-left: 0; border-top: 0; }
-  .keys { position: absolute; bottom: 10px; right: 80px; font-size: 10px; letter-spacing: .2em; color: var(--dim); opacity: .6; }
-  .offline .status { color: var(--bad); }
+  /* ---------- boot ---------- */
+  #boot { position: fixed; z-index: 30; inset: 0; pointer-events: none; display: flex; flex-direction: column; align-items: center; justify-content: flex-end;
+          padding-bottom: 9vh; transition: opacity .9s; }
+  #boot.done { opacity: 0; }
+  #boot .name { font: 700 56px Orbitron; letter-spacing: .5em; color: var(--hi); text-shadow: 0 0 30px rgba(var(--c-rgb), .8); margin-right: -.5em; }
+  #boot .tag { font: 600 12px Orbitron; letter-spacing: .6em; color: var(--c); margin-top: 12px; }
+  #boot .prog { width: 420px; height: 2px; background: rgba(var(--c-rgb), .15); margin-top: 26px; position: relative; }
+  #boot .prog i { position: absolute; inset: 0 auto 0 0; width: 0; background: var(--c); box-shadow: 0 0 12px var(--c); }
+  #boot .chk { font: 12px TechMono; color: var(--dim); margin-top: 12px; height: 16px; letter-spacing: .12em; }
+  #boot .chk b { color: var(--ok); font-weight: 400; }
+  .hint { position: fixed; z-index: 6; bottom: .8vh; left: 50%; transform: translateX(-50%); font: 10px Orbitron; letter-spacing: .3em; color: var(--dim); opacity: .45; }
+  body.offline #status .s { color: var(--bad); }
 </style>
+<script type="importmap">
+{ "imports": { "three": "/static/vendor/three/build/three.module.min.js",
+               "three/addons/": "/static/vendor/three/examples/jsm/" } }
+</script>
 </head>
-<body data-theme="reactor" data-state="standby">
-<canvas id="bg"></canvas>
-<canvas id="core" title="Click to activate"></canvas>
-<div class="scan"></div>
-<div class="corner tl"></div><div class="corner tr"></div><div class="corner bl"></div><div class="corner br"></div>
+<body class="booting" data-theme="reactor">
+<div id="backdrop"></div>
+<canvas id="gl"></canvas>
+<div id="ring"></div>
+<div id="status"><div class="s" id="st">STANDBY</div><div class="pg" id="prog"></div></div>
+<div id="subs"><div id="you"></div><div id="say"></div></div>
 
-<div class="hud">
-  <header>
-    <div class="brand"><b>J.A.R.V.I.S.</b><small>PERSONAL AI CORE // MK-I</small></div>
-    <div class="clock"><div class="t" id="time">--:--</div><div class="d" id="date"></div></div>
-    <div class="chips">
-      <div class="chip">BRAIN <em id="brain">—</em></div>
-      <div class="chip">SESSION <em id="cost">$0.00</em></div>
-      <div class="chip">CREDIT <em id="credit">—</em></div>
-      <div class="chip">VOICE <em id="voiceid">—</em></div>
-    </div>
-  </header>
+<div id="idcard" class="p">
+  <div class="av"><svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="17" fill="none" stroke="currentColor" stroke-width="1.5" opacity=".6"/>
+    <path d="M20 9 L31 28 L9 28 Z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="20" cy="22" r="4" fill="currentColor"/></svg></div>
+  <div><div class="n">J.A.R.V.I.S. OS</div><div class="u">VER 1.0 · USER <b id="user">—</b> · VOICE <b id="vid">—</b></div></div>
+</div>
 
-  <aside class="left">
-    <div class="panel">
-      <h3>SYSTEM</h3>
-      <div class="stat"><div class="row"><span>CPU</span><span id="cpu">--</span></div><div class="bar"><i id="cpub"></i></div></div>
-      <div class="stat"><div class="row"><span>GPU <small id="gpun"></small></span><span id="gpu">--</span></div><div class="bar"><i id="gpub"></i></div></div>
-      <div class="stat"><div class="row"><span>MEMORY</span><span id="ram">--</span></div><div class="bar"><i id="ramb"></i></div></div>
-      <div class="stat"><div class="row"><span>POWER</span><span id="bat">--</span></div><div class="bar"><i id="batb"></i></div></div>
-      <div id="disks"></div>
-    </div>
-    <div class="panel">
-      <h3>NETWORK</h3>
-      <div class="mini">
-        <div>DOWN<b id="down">--</b></div><div>UP<b id="up">--</b></div>
-        <div>UPTIME<b id="uptime">--</b></div><div>PROCESSES<b id="procs">--</b></div>
-      </div>
-    </div>
-  </aside>
+<div class="col left">
+  <div class="p"><h4>CPU <em id="cpun"></em></h4>
+    <div class="row"><div class="big" id="cpu">--<small>%</small></div><div class="kv"><span>PROCESSES</span><b id="procs">--</b><span>UPTIME</span><b id="uptime">--</b></div></div>
+    <canvas class="chart" id="ccpu"></canvas></div>
+  <div class="p"><h4>GPU <em id="gpun"></em></h4>
+    <div class="row"><div class="big" id="gpu">--<small>%</small></div><div class="kv"><span>TEMP</span><b id="gput">--</b><span>VRAM</span><b id="gpum">--</b></div></div>
+    <canvas class="chart" id="cgpu"></canvas></div>
+  <div class="p"><h4>MEMORY &amp; POWER</h4>
+    <div class="bars"><div class="bar" id="ram"><div><span>RAM</span><b>--</b></div><i></i></div>
+    <div class="bar" id="bat"><div><span>BATTERY</span><b>--</b></div><i></i></div></div></div>
+  <div class="p"><h4>STORAGE</h4><div class="bars" id="disks"></div></div>
+  <div class="p grow"><h4>NETWORK TRAFFIC</h4>
+    <div class="kv"><span>▼ DOWN</span><b id="down">--</b><span>▲ UP</span><b id="up">--</b></div>
+    <canvas class="chart" id="cnet" style="flex:1; min-height:50px"></canvas></div>
+</div>
 
-  <main><div class="status" id="status">STANDBY</div><div class="sub" id="sub">SAY "HEY JARVIS"</div></main>
-
-  <aside class="right">
-    <div class="panel" style="flex:1; display:flex; flex-direction:column; margin-bottom:0">
-      <h3>ACTIVITY</h3>
-      <div class="log" id="log"></div>
-    </div>
-  </aside>
-
-  <footer>
-    <div class="you" id="you"></div>
-    <div class="reply" id="reply"></div>
-  </footer>
+<div class="col right">
+  <div class="p" id="clock"><h4>LOCAL TIME</h4><div class="t" id="time">--:--</div><div class="d" id="date"></div></div>
+  <div class="p" id="weather"><h4>WEATHER <em id="wcity"></em></h4><div id="wbody" class="where">Set hud.weather_city in config.yaml</div></div>
+  <div class="p"><h4>NEURAL CORE</h4>
+    <div class="kv"><span>MODEL</span><b id="brain">—</b><span>SESSION COST</span><b id="cost">$0.00</b><span>CREDIT LEFT</span><b id="credit">—</b><span>LAST REQUEST</span><b id="last">—</b></div></div>
+  <div class="p grow"><h4>ACTIVITY</h4><div id="log"></div></div>
 </div>
 
 <div id="alert"><b>ALERT</b><span id="alerttext"></span></div>
-<div class="keys">T THEME · CLICK CORE TO WAKE · F11 FULLSCREEN</div>
+<div id="boot"><div class="name" id="bname">J.A.R.V.I.S.</div><div class="tag">JUST A RATHER VERY INTELLIGENT SYSTEM</div>
+  <div class="prog"><i id="bprog"></i></div><div class="chk" id="bchk"></div></div>
+<div class="hint">T · THEME &nbsp;&nbsp; CLICK CORE · WAKE</div>
+<div id="scan"></div>
 
-<div id="boot"><h1>J.A.R.V.I.S.</h1><pre id="bootlog"></pre></div>
+<script type="module">
+import * as THREE from "three";
+import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
+import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
+import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 
-<script>
-"use strict";
 const $ = id => document.getElementById(id);
-const S = { state: "standby", level: 0, target: 0, theme: "reactor", speakT: 0, connected: false, flash: 0 };
-const STATES = {
-  standby:   ["STANDBY", 'SAY "HEY JARVIS" OR CLAP TWICE'],
-  listening: ["LISTENING", "GO AHEAD"],
-  thinking:  ["PROCESSING", ""],
-  speaking:  ["RESPONDING", ""],
-  offline:   ["OFFLINE", "RECONNECTING TO CORE…"],
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const PARAMS = new URLSearchParams(location.search);
+
+// ======================================================================= state
+const S = { state: "standby", level: 0, levelT: 0, speak: 0, surge: 0, boot: 0, theme: "reactor", voiceMode: true };
+const STATE_TEXT = { standby: "STANDBY", listening: "LISTENING", thinking: "PROCESSING", speaking: "RESPONDING", offline: "OFFLINE" };
+const LABELS = ["CODE", "WEB", "MAIL", "MEET", "CHAT", "MUSIC", "FILES", "SYSTEM", "DEVOPS", "STUDY", "HOME", "POWER"];
+const TOOL_LABEL = {
+  start_project: "CODE", open_in_editor: "CODE", list_projects: "CODE", project_files: "CODE", read_file: "CODE", write_file: "CODE",
+  edit_file: "CODE", undo_edits: "CODE", run_command: "CODE", check_project: "CODE", watch_project: "CODE", stop_watching: "CODE",
+  open_url: "WEB", web_search: "WEB", find_files: "FILES", list_folder: "FILES", open_path: "FILES",
+  system_status: "SYSTEM", set_volume: "SYSTEM", change_volume: "SYSTEM", mute: "SYSTEM", set_brightness: "SYSTEM",
+  get_datetime: "SYSTEM", list_open_windows: "SYSTEM", open_app: "SYSTEM", close_app: "SYSTEM", lock_pc: "POWER", power_action: "POWER",
 };
-
-// ------------------------------------------------------------------ boot sequence
-function boot(fast) {
-  const el = $("boot"), log = $("bootlog");
-  const lines = ["INITIALISING NEURAL CORE", "LOADING VOICE PRINT DATABASE", "CALIBRATING AUDIO SENSORS",
-                 "CONNECTING TO CLAUDE UPLINK", "SYSTEM DIAGNOSTICS", "ALL SYSTEMS ONLINE"];
-  el.classList.remove("done"); log.innerHTML = "";
-  let i = 0;
-  const step = () => {
-    if (i < lines.length) {
-      log.innerHTML += `&gt; ${lines[i].padEnd(44, ".")} <i>OK</i>\n`;
-      i++; setTimeout(step, fast ? 70 : 230);
-    } else setTimeout(() => el.classList.add("done"), fast ? 150 : 500);
-  };
-  step();
+const FRIENDLY = {
+  start_project: "Creating project", open_in_editor: "Opening editor", read_file: "Reading file", write_file: "Writing file",
+  edit_file: "Editing code", run_command: "Running command", check_project: "Checking for errors", watch_project: "Watching project",
+  open_app: "Opening app", close_app: "Closing app", open_url: "Opening website", web_search: "Searching the web",
+  system_status: "System scan", get_datetime: "Checking time", find_files: "Searching files", set_volume: "Setting volume",
+  set_brightness: "Setting brightness", project_files: "Scanning project", list_projects: "Listing projects", undo_edits: "Undoing edits",
+  devops_status: "Checking production", vercel_deployments: "Fetching deployments", vercel_build_log: "Reading build log",
+  vercel_rollback: "Rolling back", check_site: "Pinging site", ci_status: "Checking CI", ci_failure_log: "Reading CI log",
+  list_emails: "Checking inbox", read_email: "Reading email", send_email: "Sending email", reply_email: "Replying",
+  list_events: "Checking calendar", schedule_meeting: "Scheduling meeting", whatsapp_message: "Sending WhatsApp",
+  whatsapp_call: "Calling on WhatsApp", find_contact: "Finding contact", save_contact: "Saving contact",
+};
+const pretty = n => FRIENDLY[n] || n.replace(/_/g, " ").replace(/^\w/, c => c.toUpperCase());
+function labelFor(n) {
+  if (TOOL_LABEL[n]) return TOOL_LABEL[n];
+  if (/mail|email/.test(n)) return "MAIL"; if (/calendar|meet|event/.test(n)) return "MEET";
+  if (/whatsapp|message|call|contact/.test(n)) return "CHAT"; if (/vercel|deploy|uptime|site|ci_|github|devops/.test(n)) return "DEVOPS";
+  return null;
 }
 
-// ------------------------------------------------------------------ helpers
-const pct = v => (v == null ? "--" : Math.round(v) + "%");
-function setBar(id, v, hot = 85) { const b = $(id); if (!b) return; b.style.width = Math.max(0, Math.min(100, v || 0)) + "%";
-  b.parentElement.classList.toggle("hot", v >= hot); }
-function rate(b) { if (b < 1024) return b.toFixed(0) + " B/s"; if (b < 1048576) return (b / 1024).toFixed(0) + " KB/s"; return (b / 1048576).toFixed(1) + " MB/s"; }
-function dur(s) { const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60); return (d ? d + "d " : "") + h + "h " + m + "m"; }
-function addLog(html, cls = "") { const d = document.createElement("div"); d.className = cls; d.innerHTML = html;
-  const log = $("log"); log.prepend(d); while (log.children.length > 40) log.lastChild.remove(); return d; }
-const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-const clock = () => { const n = new Date(); $("time").textContent = n.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-  $("date").textContent = n.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long", year: "numeric" }); };
-setInterval(clock, 1000); clock();
+// ======================================================================= WebGL arc reactor
+const canvas = $("gl");
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x020a14);
+const camera = new THREE.PerspectiveCamera(34, 1, .1, 100);
+camera.position.set(0, 0, 10.2);
+const VIEW_R = Math.tan(THREE.MathUtils.degToRad(17)) * 10.2;   // world radius visible at z=0
 
-function setState(s) {
-  S.state = s; document.body.dataset.state = s;
-  const [a, b] = STATES[s] || [s.toUpperCase(), ""];
-  $("status").textContent = a; $("sub").textContent = b;
-  if (s === "listening") S.flash = 1;
+const THEMES = { reactor: { main: "#45d6ff", hot: "#e6fbff", bg: 0x020a14 }, hologram: { main: "#ffb446", hot: "#fff3dc", bg: 0x0a0602 } };
+const C = { main: new THREE.Color(THEMES.reactor.main), hot: new THREE.Color(THEMES.reactor.hot) };
+const mats = [];
+function mat(kind, opacity) {
+  const m = new THREE.MeshBasicMaterial({ color: C[kind].clone(), transparent: true, opacity, blending: THREE.AdditiveBlending,
+                                          depthWrite: false, side: THREE.DoubleSide });
+  mats.push({ m, kind, a: opacity }); return m;
 }
-function setTheme(t) { S.theme = t; document.body.dataset.theme = t; }
-
-// ------------------------------------------------------------------ events from the core
-const pending = {};
-function handle(ev) {
-  switch (ev.type) {
-    case "hello": setTheme(ev.theme || "reactor"); break;
-    case "state": setState(ev.value); break;
-    case "wake": S.flash = 1.4; if (ev.boot) boot(true); break;
-    case "level": S.target = Math.min(1, ev.value * 3); break;
-    case "user":
-      $("you").innerHTML = `<b>${esc(ev.who || "YOU")} ›</b>${esc(ev.text)}`; $("reply").textContent = ""; break;
-    case "reply_start": $("reply").textContent = ""; break;
-    case "reply": $("reply").textContent += ev.text; S.speakT = performance.now(); break;
-    case "tool": {
-      const args = Object.entries(ev.args || {}).map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(", ");
-      pending[ev.name] = addLog(`⚙ ${esc(ev.name)}<small>${esc(args).slice(0, 160)}</small>`); break; }
-    case "tool_end": {
-      const d = pending[ev.name]; if (d) { d.classList.add(ev.ok ? "ok" : "bad"); if (!ev.ok) d.innerHTML += `<small>${esc(ev.result).slice(0, 160)}</small>`; }
-      delete pending[ev.name]; break; }
-    case "escalate": addLog(`↗ HANDED TO ${esc(ev.model)}<small>${esc(ev.reason || "")}</small>`, "esc"); $("brain").textContent = ev.model; break;
-    case "brain": $("brain").textContent = ev.model; break;
-    case "notice": addLog(esc(ev.text), "alert"); break;
-    case "meter": $("cost").textContent = ev.session; $("credit").textContent = ev.left || "—";
-      addLog(`⚡ ${esc(ev.route)} · ${esc(ev.tokens)} · ${esc(ev.cost)}`); break;
-    case "voice_id": $("voiceid").textContent = ev.name ? `${ev.name} · ${(ev.score * 100).toFixed(0)}%` : "UNKNOWN"; break;
-    case "alert": showAlert(ev.title || "ALERT", ev.text || ""); addLog(`⚠ ${esc(ev.title)}<small>${esc(ev.text)}</small>`, "alert"); break;
-    case "stats": stats(ev); break;
-  }
+function lmat(kind, opacity) {
+  const m = new THREE.LineBasicMaterial({ color: C[kind].clone(), transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false });
+  mats.push({ m, kind, a: opacity }); return m;
 }
-function showAlert(title, text) {
-  $("alert").querySelector("b").textContent = title.toUpperCase(); $("alerttext").textContent = text;
-  $("alert").classList.add("on"); document.body.classList.add("alerting");
-  clearTimeout(showAlert.t); showAlert.t = setTimeout(() => { $("alert").classList.remove("on"); document.body.classList.remove("alerting"); }, 12000);
+const arc = (r1, r2, a0, len, m, seg = 64) => new THREE.Mesh(new THREE.RingGeometry(r1, r2, seg, 1, a0, len), m);
+function segRing(r1, r2, n, fill, m, offset = 0) {
+  const g = new THREE.Group(), span = Math.PI * 2 / n;
+  for (let i = 0; i < n; i++) g.add(arc(r1, r2, offset + i * span, span * fill, m, 12));
+  return g;
 }
-function stats(s) {
-  $("cpu").textContent = pct(s.cpu); setBar("cpub", s.cpu);
-  $("ram").textContent = `${pct(s.ram)} · ${s.ram_used_gb} GB`; setBar("ramb", s.ram);
-  if (s.gpu && s.gpu.util != null) { $("gpu").textContent = `${pct(s.gpu.util)} · ${s.gpu.temp}°C`; $("gpun").textContent = s.gpu.name; setBar("gpub", s.gpu.util); }
-  if (s.battery) { $("bat").textContent = `${s.battery.pct}% ${s.battery.plugged ? "⚡" : ""}`; setBar("batb", s.battery.pct, 101); }
-  $("disks").innerHTML = (s.disks || []).map(d => `<div class="stat"><div class="row"><span>DRIVE ${esc(d.name)}</span><span>${d.free_gb} GB FREE</span></div>
-    <div class="bar${d.pct >= 90 ? " hot" : ""}"><i style="width:${d.pct}%"></i></div></div>`).join("");
-  $("down").textContent = rate(s.net_down); $("up").textContent = rate(s.net_up);
-  $("uptime").textContent = dur(s.uptime); $("procs").textContent = s.procs;
+function ticks(r1, r2, rLong, n, every, m) {
+  const pts = [];
+  for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2, r = i % every === 0 ? rLong : r2;
+    pts.push(Math.cos(a) * r1, Math.sin(a) * r1, 0, Math.cos(a) * r, Math.sin(a) * r, 0); }
+  const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pts, 3));
+  return new THREE.LineSegments(g, m);
+}
+function triShape(r, rot = -Math.PI / 2) {
+  const s = new THREE.Shape();
+  for (let i = 0; i < 3; i++) { const a = rot + i * Math.PI * 2 / 3; i ? s.lineTo(Math.cos(a) * r, Math.sin(a) * r) : s.moveTo(Math.cos(a) * r, Math.sin(a) * r); }
+  s.closePath(); return s;
+}
+function triFrame(rOut, rIn, m, rot) {
+  // three trapezoids (one per side) instead of a shape with a hole: crisp and reliable
+  const g = new THREE.Group(), v = r => [0, 1, 2].map(i => { const a = rot + i * Math.PI * 2 / 3; return new THREE.Vector2(Math.cos(a) * r, Math.sin(a) * r); });
+  const o = v(rOut), n = v(rIn);
+  for (let i = 0; i < 3; i++) { const j = (i + 1) % 3, s = new THREE.Shape([o[i], o[j], n[j], n[i]]); g.add(new THREE.Mesh(new THREE.ShapeGeometry(s), m)); }
+  return g;
 }
 
-// ------------------------------------------------------------------ connection
-let ws;
-function connect() {
-  ws = new WebSocket(`ws://${location.host}/ws`);
-  ws.onopen = () => { S.connected = true; document.body.classList.remove("offline"); };
-  ws.onmessage = m => handle(JSON.parse(m.data));
-  ws.onclose = () => { S.connected = false; document.body.classList.add("offline"); setState("offline"); setTimeout(connect, 1500); };
+const root = new THREE.Group(); scene.add(root);
+const reactor = new THREE.Group(); root.add(reactor);
+const parts = {};
+
+// core glow (shader)
+const coreMat = new THREE.ShaderMaterial({
+  transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
+  uniforms: { uMain: { value: C.main.clone() }, uHot: { value: C.hot.clone() }, uLevel: { value: 0 }, uTime: { value: 0 }, uPower: { value: 1 } },
+  vertexShader: "varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }",
+  fragmentShader: `uniform vec3 uMain; uniform vec3 uHot; uniform float uLevel; uniform float uTime; uniform float uPower; varying vec2 vUv;
+    void main(){ vec2 p = vUv*2.-1.; float r = length(p);
+      float core = smoothstep(.16 + uLevel*.07, .0, r);
+      float glow = exp(-r*7.5) * (.55 + uLevel*.7);
+      float ripple = smoothstep(.012, .0, abs(r - mod(uTime*.3, 1.))) * (1.-r) * .25;
+      float ring = smoothstep(.01, .0, abs(r-.2)) * .45;
+      vec3 col = mix(uMain, uHot, clamp(core*1.6,0.,1.)) * (glow + core) + uMain*(ring+ripple);
+      float a = clamp(glow + core + ring + ripple, 0., 1.) * smoothstep(1., .6, r) * uPower;
+      gl_FragColor = vec4(col*a, a); }`,
+});
+parts.core = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 3.4), coreMat); reactor.add(parts.core);
+
+// triangle assembly (points down, like the classic reactor)
+parts.tri = new THREE.Group(); reactor.add(parts.tri);
+parts.tri.add(new THREE.Mesh(new THREE.ShapeGeometry(triShape(1.36, -Math.PI / 2)), mat("main", .07)));  // glassy fill
+parts.tri.add(triFrame(1.36, 1.16, mat("main", .75), -Math.PI / 2));
+parts.tri.add(triFrame(1.06, 1.01, mat("hot", .45), -Math.PI / 2));
+parts.tri.add(triFrame(.56, .5, mat("main", .55), Math.PI / 2));
+for (let i = 0; i < 3; i++) {        // three struts from the inner triangle to the frame
+  const a = -Math.PI / 2 + i * Math.PI * 2 / 3 + Math.PI / 3;
+  const strut = new THREE.Mesh(new THREE.PlaneGeometry(.06, .44), mat("main", .6));
+  strut.position.set(Math.cos(a) * .76, Math.sin(a) * .76, 0); strut.rotation.z = a - Math.PI / 2; parts.tri.add(strut);
 }
-const send = o => ws && ws.readyState === 1 && ws.send(JSON.stringify(o));
-const CORE_Y = .41, CORE_R = .19;  // core centre (fraction of height) and radius (fraction of the short side)
-$("core").addEventListener("click", e => { const r = Math.hypot(e.clientX - innerWidth / 2, e.clientY - innerHeight * CORE_Y);
-  if (r < Math.min(innerWidth, innerHeight) * CORE_R * 1.3) send({ cmd: "activate" }); });
-addEventListener("keydown", e => { if (e.key === "t" || e.key === "T") { const t = S.theme === "reactor" ? "hologram" : "reactor"; setTheme(t); send({ cmd: "theme", value: t }); } });
+// coil band: ten blocks between two rings
+parts.coils = new THREE.Group(); reactor.add(parts.coils);
+parts.coils.add(arc(1.48, 1.5, 0, Math.PI * 2, mat("main", .55), 128));
+parts.coils.add(arc(1.84, 1.86, 0, Math.PI * 2, mat("main", .55), 128));
+parts.coils.add(segRing(1.55, 1.79, 10, .62, mat("main", .32)));
+parts.coils.add(segRing(1.6, 1.74, 10, .5, mat("hot", .25), .03));
 
-// ------------------------------------------------------------------ drawing
-const bg = $("bg"), bctx = bg.getContext("2d"), cv = $("core"), ctx = cv.getContext("2d");
-let W, H, DPR;
-const dust = Array.from({ length: 140 }, () => ({ x: Math.random(), y: Math.random(), z: Math.random(), v: .2 + Math.random() }));
-function resize() { DPR = devicePixelRatio || 1; W = innerWidth; H = innerHeight;
-  for (const c of [bg, cv]) { c.width = W * DPR; c.height = H * DPR; c.getContext("2d").setTransform(DPR, 0, 0, DPR, 0, 0); } }
-addEventListener("resize", resize); resize();
+// waveform ring (driven by voice level)
+const WAVE_N = 256;
+const waveGeo = new THREE.BufferGeometry(); waveGeo.setAttribute("position", new THREE.Float32BufferAttribute(new Float32Array(WAVE_N * 3), 3));
+parts.wave = new THREE.LineLoop(waveGeo, lmat("hot", .75)); reactor.add(parts.wave);
 
-// points on a sphere (for the hologram globe)
-const NPTS = 1100;
-const SPH = Array.from({ length: NPTS }, (_, i) => { const y = 1 - (i / (NPTS - 1)) * 2, r = Math.sqrt(1 - y * y), t = i * 2.39996;
-  return [Math.cos(t) * r, y, Math.sin(t) * r]; });
-const css = n => getComputedStyle(document.body).getPropertyValue(n).trim();
+parts.dash = segRing(2.04, 2.09, 48, .55, mat("main", .6)); reactor.add(parts.dash);
+parts.band = new THREE.Group(); reactor.add(parts.band);
+parts.band.add(arc(2.18, 2.195, 0, Math.PI * 2, mat("main", .6), 160));
+parts.band.add(arc(2.52, 2.535, 0, Math.PI * 2, mat("main", .6), 160));
+const BAND_OFF = Math.PI * 2 / 12 * (1 - .965) / 2;   // segment centres at 15° + 30°·j, where the labels sit
+parts.band.add(segRing(2.2, 2.51, 12, .965, mat("main", .055), BAND_OFF));
+parts.labelGlow = new THREE.Group(); reactor.add(parts.labelGlow);
+for (let j = 0; j < 12; j++) parts.labelGlow.add(arc(2.2, 2.51, BAND_OFF + j * Math.PI / 6, Math.PI / 6 * .965, mat("hot", 0), 12));
+parts.thick = segRing(2.6, 2.7, 6, .7, mat("main", .5)); reactor.add(parts.thick);
+parts.ticks = ticks(2.76, 2.8, 2.86, 180, 5, lmat("main", .5)); reactor.add(parts.ticks);
+parts.outer = new THREE.Group(); reactor.add(parts.outer);
+for (let i = 0; i < 3; i++) parts.outer.add(arc(2.92, 2.96, i * Math.PI * 2 / 3, 1.15, mat("main", .7), 48));
+parts.outer.add(arc(3.02, 3.03, 0, Math.PI * 2, mat("main", .28), 180));
+// scanning sweep (visible while thinking)
+const sweepMat = mat("main", 0);
+parts.sweep = arc(.55, 2.9, 0, .55, sweepMat, 32); reactor.add(parts.sweep);
 
-let last = performance.now(), rot = 0, spin = 0;
+// particles
+{ const n = 700, pos = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) { const r = .6 + Math.random() * 2.7, a = Math.random() * Math.PI * 2;
+    pos.set([Math.cos(a) * r, Math.sin(a) * r, (Math.random() - .5) * 1.5], i * 3); }
+  const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+  const m = new THREE.PointsMaterial({ color: C.main.clone(), size: .022, transparent: true, opacity: .7, blending: THREE.AdditiveBlending, depthWrite: false });
+  mats.push({ m, kind: "main", a: .7 }); parts.dust = new THREE.Points(g, m); root.add(parts.dust); }
+
+// hologram globe (theme 2)
+parts.globe = new THREE.Group(); root.add(parts.globe);
+{ const n = 2600, pos = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) { const y = 1 - i / (n - 1) * 2, r = Math.sqrt(1 - y * y), t = i * 2.39996;
+    pos.set([Math.cos(t) * r * 1.75, y * 1.75, Math.sin(t) * r * 1.75], i * 3); }
+  const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+  const m = new THREE.PointsMaterial({ color: C.main.clone(), size: .03, transparent: true, opacity: .9, blending: THREE.AdditiveBlending, depthWrite: false });
+  mats.push({ m, kind: "main", a: .9 }); parts.globe.add(new THREE.Points(g, m));
+  for (const [r, tilt] of [[2.05, 1.2], [2.25, -1.0], [1.95, .2]]) {
+    const ring = arc(r, r + .018, 0, Math.PI * 1.6, mat("hot", .7), 128); ring.rotation.x = tilt; parts.globe.add(ring); } }
+parts.globe.visible = false;
+
+// post-processing: bloom
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), .8, .45, .22);
+composer.addPass(bloom);
+composer.addPass(new OutputPass());
+
+let SIZE = 600;
+function layout() {
+  SIZE = Math.round(Math.min(innerWidth * .42, innerHeight * .68));
+  renderer.setSize(SIZE, SIZE, false); canvas.style.width = canvas.style.height = SIZE + "px";
+  composer.setSize(SIZE, SIZE); camera.aspect = 1; camera.updateProjectionMatrix();
+  document.documentElement.style.setProperty("--core", SIZE + "px");
+  // labels around the band (HTML, so they stay crisp)
+  const ring = $("ring"); ring.innerHTML = "";
+  const rpx = 2.355 / VIEW_R * SIZE / 2;
+  LABELS.forEach((t, i) => { const a = Math.PI / 2 - (i + .5) / LABELS.length * Math.PI * 2;
+    const s = document.createElement("span"); s.textContent = t; s.dataset.l = t;
+    s.style.left = Math.cos(a) * rpx + "px"; s.style.top = -Math.sin(a) * rpx + "px"; ring.appendChild(s); });
+}
+addEventListener("resize", layout); layout();
+
+function setTheme(t) {
+  S.theme = THEMES[t] ? t : "reactor"; document.body.dataset.theme = S.theme;
+  const th = THEMES[S.theme]; C.main.set(th.main); C.hot.set(th.hot); scene.background.set(th.bg);
+  for (const { m, kind } of mats) m.color.copy(C[kind]);
+  coreMat.uniforms.uMain.value.copy(C.main); coreMat.uniforms.uHot.value.copy(C.hot);
+  const holo = S.theme === "hologram";
+  parts.globe.visible = holo; for (const k of ["tri", "coils", "core", "wave"]) parts[k].visible = !holo;
+}
+
+// label highlights
+const lit = {};
+function light(label, secs = 4) { if (!label) return; lit[label] = performance.now() + secs * 1000; }
+
+// animation
+// per state: [ring speed, brightness, bloom strength]
+const tgt = { standby: [.25, .62, .55], listening: [.6, .9, .8], thinking: [2.8, .85, .75], speaking: [.9, .9, .85], offline: [.05, .3, .3] };
+let spin = .25, bright = .6, bstr = .9, t0 = performance.now(), last = t0;
+const mouse = { x: 0, y: 0 };
+addEventListener("mousemove", e => { mouse.x = e.clientX / innerWidth - .5; mouse.y = e.clientY / innerHeight - .5; });
+
 function frame(now) {
-  const dt = Math.min(.05, (now - last) / 1000); last = now;
-  const st = S.state;
-  // speaking has no mic level: animate a voice-like wobble while reply text is arriving
-  if (st === "speaking") S.target = .35 + .35 * Math.abs(Math.sin(now / 90)) * Math.random();
-  else if (st !== "listening") S.target *= .9;
-  S.level += (S.target - S.level) * .25; S.flash = Math.max(0, S.flash - dt * 1.2);
-  const speed = { standby: .15, listening: .5, thinking: 2.6, speaking: .8, offline: .05 }[st] ?? .2;
-  spin += (speed - spin) * .05; rot += spin * dt;
+  const dt = Math.min(.05, (now - last) / 1000); last = now; const t = (now - t0) / 1000;
+  const [sp, br, bs] = tgt[S.state] || tgt.standby;
+  spin += (sp - spin) * .04; bright += (br - bright) * .05; bstr += (bs - bstr) * .05;
+  // voice level: mic while listening, a speech-like envelope while speaking
+  if (S.state === "speaking") S.levelT = .25 + .45 * Math.abs(Math.sin(t * 9.1) * Math.sin(t * 3.7 + 1)) * (S.speak > now ? 1 : .2);
+  else if (S.state !== "listening") S.levelT *= .9;
+  S.level += (S.levelT - S.level) * .2;
+  S.surge = Math.max(0, S.surge - dt * 1.1);
+  if (booted) S.boot = Math.min(1, S.boot + dt / 2.6);
+  const bootE = 1 - Math.pow(1 - S.boot, 3);
 
-  const fg = css("--fg"), hi = css("--hi"), glow = css("--glow"), line = css("--line");
-  drawBg(dt, line);
-  ctx.clearRect(0, 0, W, H);
-  const cx = W / 2, cy = H * CORE_Y, R = Math.min(W, H) * CORE_R;
-  const alpha = st === "offline" ? .35 : st === "standby" ? .7 : 1;
-  ctx.globalAlpha = alpha;
-  if (S.theme === "hologram") drawGlobe(cx, cy, R, fg, hi, glow, now); else drawReactor(cx, cy, R, fg, hi, glow, now);
-  ctx.globalAlpha = 1;
+  // rotations
+  parts.dash.rotation.z -= dt * spin * .35; parts.thick.rotation.z += dt * spin * .2; parts.ticks.rotation.z -= dt * spin * .06;
+  parts.outer.rotation.z += dt * spin * .12; parts.coils.rotation.z += dt * spin * .08; parts.tri.rotation.z = Math.sin(t * .3) * .02;
+  parts.sweep.rotation.z -= dt * 2.4; sweepMat.opacity += ((S.state === "thinking" ? .16 : 0) - sweepMat.opacity) * .08;
+  parts.dust.rotation.z += dt * .02; parts.globe.rotation.y += dt * spin * .35; parts.globe.rotation.x = .35;
+  root.rotation.x += ((-mouse.y * .18) - root.rotation.x) * .05; root.rotation.y += ((mouse.x * .22) - root.rotation.y) * .05;
+
+  // waveform
+  const p = waveGeo.attributes.position.array;
+  for (let i = 0; i < WAVE_N; i++) { const a = i / WAVE_N * Math.PI * 2;
+    const w = Math.sin(a * 8 + t * 4) * Math.sin(a * 3 - t * 2.3) + .5 * Math.sin(a * 17 + t * 7);
+    const r = 1.95 + w * .07 * (S.level + .06) + (Math.random() - .5) * S.level * .05;
+    p[i * 3] = Math.cos(a) * r; p[i * 3 + 1] = Math.sin(a) * r; p[i * 3 + 2] = 0; }
+  waveGeo.attributes.position.needsUpdate = true;
+
+  // label glow segments
+  const nowMs = performance.now();
+  parts.labelGlow.children.forEach((seg, i) => { const L = LABELS[(LABELS.length - i + 2) % LABELS.length]; // segment i -> label
+    const on = (lit[L] || 0) > nowMs; seg.material.opacity += ((on ? .22 : 0) - seg.material.opacity) * .1; });
+  document.querySelectorAll("#ring span").forEach(s => s.classList.toggle("on", (lit[s.dataset.l] || 0) > nowMs));
+
+  // power, scale, bloom
+  const power = (bright + S.surge * .8) * (.15 + .85 * bootE);
+  for (const { m, a } of mats) if (a > 0) m.opacity = a * Math.min(1.15, power);  // a = 0: label glows, driven above
+  coreMat.uniforms.uLevel.value = S.level + S.surge * .5; coreMat.uniforms.uTime.value = t; coreMat.uniforms.uPower.value = power;
+  const sc = (.55 + .45 * bootE) * (1 + S.surge * .06 + S.level * .02); reactor.scale.setScalar(sc); parts.globe.scale.setScalar(sc);
+  bloom.strength = bstr * (1 + S.surge * .9);
+  composer.render();
   requestAnimationFrame(frame);
 }
 
-function drawBg(dt, line) {
-  bctx.clearRect(0, 0, W, H);
-  bctx.strokeStyle = line; bctx.globalAlpha = .25; bctx.lineWidth = 1;
-  const g = 46; bctx.beginPath();
-  for (let x = (W / 2) % g; x < W; x += g) { bctx.moveTo(x, 0); bctx.lineTo(x, H); }
-  for (let y = (H / 2) % g; y < H; y += g) { bctx.moveTo(0, y); bctx.lineTo(W, y); }
-  bctx.stroke(); bctx.globalAlpha = 1;
-  bctx.fillStyle = line;
-  for (const p of dust) { p.y -= p.v * dt * .02; if (p.y < 0) { p.y = 1; p.x = Math.random(); }
-    bctx.globalAlpha = .3 + p.z * .5; bctx.fillRect(p.x * W, p.y * H, 1 + p.z * 1.5, 1 + p.z * 1.5); }
-  bctx.globalAlpha = 1;
+// ======================================================================= panels
+const hist = { cpu: [], gpu: [], down: [], up: [] };
+const push = (k, v) => { hist[k].push(v); if (hist[k].length > 90) hist[k].shift(); };
+function css(n) { return getComputedStyle(document.body).getPropertyValue(n).trim(); }
+function chart(id, series, max) {
+  const c = $(id), r = c.getBoundingClientRect(), dpr = devicePixelRatio || 1;
+  if (c.width !== Math.round(r.width * dpr)) { c.width = r.width * dpr; c.height = r.height * dpr; }
+  const x = c.getContext("2d"), W = c.width, H = c.height; x.clearRect(0, 0, W, H);
+  const rgb = css("--c-rgb");
+  x.strokeStyle = `rgba(${rgb},.12)`; x.lineWidth = 1;
+  for (let i = 1; i < 4; i++) { x.beginPath(); x.moveTo(0, H * i / 4); x.lineTo(W, H * i / 4); x.stroke(); }
+  series.forEach(([data, alpha], si) => {
+    if (data.length < 2) return; const top = max || Math.max(1, ...data) * 1.15, n = 90;
+    x.beginPath(); data.forEach((v, i) => { const px = W - (data.length - 1 - i) * W / (n - 1), py = H - v / top * (H - 4) - 2; i ? x.lineTo(px, py) : x.moveTo(px, py); });
+    x.strokeStyle = `rgba(${rgb},${alpha})`; x.lineWidth = 1.5 * dpr; x.shadowBlur = 8; x.shadowColor = `rgba(${rgb},.8)`; x.stroke(); x.shadowBlur = 0;
+    if (si === 0) { x.lineTo(W, H); x.lineTo(W - (data.length - 1) * W / (n - 1), H); x.closePath();
+      const g = x.createLinearGradient(0, 0, 0, H); g.addColorStop(0, `rgba(${rgb},.28)`); g.addColorStop(1, `rgba(${rgb},0)`); x.fillStyle = g; x.fill(); }
+  });
+}
+const rate = b => b < 1024 ? b.toFixed(0) + " B/s" : b < 1048576 ? (b / 1024).toFixed(0) + " KB/s" : (b / 1048576).toFixed(1) + " MB/s";
+const dur = s => { const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60); return (d ? d + "D " : "") + h + "H " + m + "M"; };
+function bar(id, label, val, pct, hot = 88) { const el = $(id); el.innerHTML = `<div><span>${label}</span><b>${val}</b></div><i style="--w:${pct}%"></i>`; el.classList.toggle("hot", pct >= hot); }
+
+function stats(s) {
+  push("cpu", s.cpu); $("cpu").innerHTML = `${Math.round(s.cpu)}<small>%</small>`; $("procs").textContent = s.procs; $("uptime").textContent = dur(s.uptime);
+  if (s.gpu && s.gpu.util != null) { push("gpu", s.gpu.util); $("gpu").innerHTML = `${Math.round(s.gpu.util)}<small>%</small>`;
+    $("gpun").textContent = s.gpu.name || ""; $("gput").textContent = Math.round(s.gpu.temp) + "°C"; $("gpum").textContent = s.gpu.mem_pct + "%"; }
+  bar("ram", "RAM", `${s.ram_used_gb} GB · ${Math.round(s.ram)}%`, s.ram);
+  if (s.battery) bar("bat", "BATTERY" + (s.battery.plugged ? " · CHARGING" : ""), s.battery.pct + "%", s.battery.pct, 101);
+  $("disks").innerHTML = (s.disks || []).map(d => `<div class="bar${d.pct >= 90 ? " hot" : ""}"><div><span>DRIVE ${esc(d.name)}</span><b>${d.free_gb} GB FREE</b></div><i style="--w:${d.pct}%"></i></div>`).join("");
+  push("down", s.net_down / 1024); push("up", s.net_up / 1024); $("down").textContent = rate(s.net_down); $("up").textContent = rate(s.net_up);
+  chart("ccpu", [[hist.cpu, .95]], 100); chart("cgpu", [[hist.gpu, .95]], 100); chart("cnet", [[hist.down, .95], [hist.up, .45]]);
+}
+function weather(w) {
+  $("wcity").textContent = (w.city || "").toUpperCase();
+  $("wbody").className = ""; $("wbody").innerHTML = `
+    <div class="now"><div class="big">${Math.round(w.temp)}<small>°C</small></div><div><div class="cond">${esc(w.condition)}</div>
+      <div class="where">FEELS ${Math.round(w.feels)}° · HUM ${w.humidity}% · WIND ${Math.round(w.wind)} KM/H</div></div></div>
+    <div class="fc"><div>TODAY<b>${Math.round(w.hi)}° / ${Math.round(w.lo)}°</b></div><div>TOMORROW<b>${Math.round(w.t_hi)}° / ${Math.round(w.t_lo)}° · ${esc(w.t_condition)}</b></div>
+      <div>SUNRISE<b>${esc(w.sunrise)}</b></div><div>SUNSET<b>${esc(w.sunset)}</b></div></div>`;
+}
+function clock() { const n = new Date(); const [hm, ap] = n.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }).split(" ");
+  $("time").innerHTML = `${hm}${ap ? `<small>${ap.toUpperCase()}</small>` : ""}`;
+  $("date").textContent = n.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long", year: "numeric" }); }
+setInterval(clock, 1000); clock();
+
+function log(text, cls = "") {
+  const d = document.createElement("div"); d.className = cls;
+  d.innerHTML = `<time>${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</time> ${esc(text)}`;
+  const L = $("log"); L.prepend(d); while (L.children.length > 9) L.lastChild.remove(); return d;
 }
 
-function arc(cx, cy, r, a0, a1, w, color, blur = 0) {
-  ctx.beginPath(); ctx.arc(cx, cy, r, a0, a1); ctx.lineWidth = w; ctx.strokeStyle = color; ctx.shadowBlur = blur; ctx.shadowColor = color; ctx.stroke(); ctx.shadowBlur = 0;
+// ======================================================================= subtitles + status
+let sayTimer, youTimer;
+function say(text) {
+  const el = $("say"); el.classList.add("out");
+  setTimeout(() => { el.textContent = text; el.classList.remove("out"); }, 180);
+  clearTimeout(sayTimer); sayTimer = setTimeout(() => el.classList.add("out"), 9000);
+}
+function you(text, who) {
+  $("you").innerHTML = `<b>${esc(who || "YOU")}</b>${esc(text)}`; $("you").style.opacity = 1;
+  clearTimeout(youTimer); youTimer = setTimeout(() => $("you").style.opacity = 0, 12000);
+}
+function setState(s) { S.state = s; $("st").textContent = STATE_TEXT[s] || s.toUpperCase(); if (s !== "thinking") progress(""); }
+function progress(t) { $("prog").textContent = t || ""; }
+
+// typed mode: show the streamed reply, a sentence at a time
+let typedBuf = "";
+function typedReply(chunk) {
+  typedBuf += chunk; const parts = typedBuf.split(/(?<=[.!?])\s+/);
+  if (parts.length > 1) { say(parts[parts.length - 2]); typedBuf = parts[parts.length - 1]; }
 }
 
-function drawReactor(cx, cy, R, fg, hi, glow, now) {
-  const L = S.level, F = S.flash;
-  // outer tick ring
-  ctx.save(); ctx.translate(cx, cy); ctx.rotate(rot * .25);
-  ctx.strokeStyle = fg; ctx.globalAlpha *= .55;
-  for (let i = 0; i < 120; i++) { const a = i / 120 * Math.PI * 2, long = i % 10 === 0, r1 = R * 1.32, r2 = r1 + (long ? 14 : 6);
-    ctx.beginPath(); ctx.moveTo(Math.cos(a) * r1, Math.sin(a) * r1); ctx.lineTo(Math.cos(a) * r2, Math.sin(a) * r2); ctx.lineWidth = long ? 2 : 1; ctx.stroke(); }
-  ctx.restore(); ctx.globalAlpha = S.state === "standby" ? .7 : 1;
-  // segmented rings, counter-rotating
-  const rings = [[1.18, 6, 10, -1, .7], [1.03, 3, 24, 1.6, .9], [.9, 12, 3, -2.4, .55]];
-  for (const [rf, w, n, dir, al] of rings) {
-    for (let i = 0; i < n; i++) { const span = Math.PI * 2 / n, a = i * span + rot * dir * .6;
-      arc(cx, cy, R * rf, a, a + span * .72, w, fg, 8); }
+// ======================================================================= events
+function handle(ev) {
+  switch (ev.type) {
+    case "hello": setTheme(ev.theme); S.voiceMode = !!(ev.config || {}).voice;
+      $("user").textContent = ((ev.config || {}).user || "OWNER").toUpperCase(); break;
+    case "state": setState(ev.value); break;
+    case "wake": if (!booted) boot(); else { S.surge = 1.2; document.body.classList.remove("booting"); } break;
+    case "progress": progress(ev.text); log(ev.text, "esc"); break;
+    case "level": if (S.state === "listening" || S.state === "standby") S.levelT = Math.min(1, ev.value * 4); break;
+    case "user": you(ev.text, ev.who); if (!S.voiceMode) { typedBuf = ""; } break;
+    case "say": say(ev.text); S.speak = performance.now() + Math.max(1200, ev.text.length * 65); break;
+    case "reply": if (!S.voiceMode) typedReply(ev.text); break;
+    case "reply_end": if (!S.voiceMode && typedBuf.trim()) { say(typedBuf.trim()); typedBuf = ""; } break;
+    case "tool": light(labelFor(ev.name), 6); ev._d = log(pretty(ev.name)); pendingTools[ev.name] = ev._d; break;
+    case "tool_end": { const d = pendingTools[ev.name]; if (d) d.classList.add(ev.ok ? "ok" : "bad"); delete pendingTools[ev.name]; break; }
+    case "escalate": $("brain").textContent = ev.model.toUpperCase(); light("CODE", 2); break;
+    case "brain": $("brain").textContent = ev.model.toUpperCase(); break;
+    case "notice": log(ev.text, "alert"); break;
+    case "meter": $("cost").textContent = ev.session; $("credit").textContent = ev.left || "—"; $("last").textContent = ev.cost; break;
+    case "voice_id": $("vid").textContent = ev.name ? `${ev.name.toUpperCase()} ${(ev.score * 100).toFixed(0)}%` : "UNKNOWN"; break;
+    case "alert": showAlert(ev.title, ev.text); log(ev.title, "alert"); light("DEVOPS", 8); break;
+    case "weather": weather(ev); break;
+    case "stats": stats(ev); break;
   }
-  // audio waveform ring
-  ctx.save(); ctx.translate(cx, cy); ctx.strokeStyle = hi; ctx.lineWidth = 2; ctx.shadowBlur = 12; ctx.shadowColor = glow;
-  const n = 90; ctx.beginPath();
-  for (let i = 0; i <= n; i++) { const a = i / n * Math.PI * 2, wob = Math.sin(a * 7 + now / 160) * Math.sin(a * 3 - now / 260);
-    const r = R * .74 + wob * R * .09 * (L + .08) + (Math.random() - .5) * L * 8; const x = Math.cos(a) * r, y = Math.sin(a) * r;
-    i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
-  ctx.stroke(); ctx.restore();
-  // inner triangle frame + core
-  ctx.save(); ctx.translate(cx, cy); ctx.rotate(-rot * .4);
-  ctx.strokeStyle = fg; ctx.lineWidth = 3; ctx.shadowBlur = 14; ctx.shadowColor = glow; ctx.beginPath();
-  for (let i = 0; i <= 3; i++) { const a = i / 3 * Math.PI * 2 - Math.PI / 2; const x = Math.cos(a) * R * .55, y = Math.sin(a) * R * .55; i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
-  ctx.stroke();
-  for (let i = 0; i < 10; i++) { const a = i / 10 * Math.PI * 2; ctx.beginPath(); ctx.moveTo(Math.cos(a) * R * .3, Math.sin(a) * R * .3);
-    ctx.lineTo(Math.cos(a) * R * .46, Math.sin(a) * R * .46); ctx.lineWidth = 7; ctx.globalAlpha = .55; ctx.stroke(); }
-  ctx.restore();
-  const cr = R * (.22 + L * .1 + F * .08);
-  const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, cr * 2.4);
-  g.addColorStop(0, "#ffffff"); g.addColorStop(.18, hi); g.addColorStop(.45, glow); g.addColorStop(1, "rgba(0,0,0,0)");
-  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, cr * 2.4, 0, Math.PI * 2); ctx.fill();
-  if (F > 0) arc(cx, cy, R * (1.4 + (1.4 - F) * .6), 0, Math.PI * 2, 2, hi, 20);
+}
+const pendingTools = {};
+function showAlert(title, text) {
+  $("alert").querySelector("b").textContent = (title || "ALERT").toUpperCase(); $("alerttext").textContent = text || "";
+  $("alert").classList.add("on"); clearTimeout(showAlert.t); showAlert.t = setTimeout(() => $("alert").classList.remove("on"), 14000);
 }
 
-function drawGlobe(cx, cy, R, fg, hi, glow, now) {
-  const L = S.level, F = S.flash, r = R * (1 + L * .06 + F * .05), tilt = .38;
-  const ca = Math.cos(rot * .5), sa = Math.sin(rot * .5), ct = Math.cos(tilt), stl = Math.sin(tilt);
-  // glow behind
-  const g = ctx.createRadialGradient(cx, cy, r * .2, cx, cy, r * 1.5);
-  g.addColorStop(0, glow); g.addColorStop(1, "rgba(0,0,0,0)"); ctx.globalAlpha *= .35; ctx.fillStyle = g;
-  ctx.beginPath(); ctx.arc(cx, cy, r * 1.5, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = S.state === "standby" ? .7 : 1;
-  // dots
-  for (const [x0, y0, z0] of SPH) {
-    let x = x0 * ca - z0 * sa, z = x0 * sa + z0 * ca, y = y0 * ct - z * stl; z = y0 * stl + z * ct;
-    const pulse = 1 + L * .12 * Math.sin(y0 * 9 + now / 120);
-    const px = cx + x * r * pulse, py = cy + y * r * pulse, d = (z + 1) / 2;
-    ctx.globalAlpha = (.12 + d * .85) * (S.state === "standby" ? .7 : 1); ctx.fillStyle = d > .75 ? hi : fg;
-    const s = .7 + d * 1.9; ctx.fillRect(px - s / 2, py - s / 2, s, s);
-  }
-  ctx.globalAlpha = 1;
-  // orbit rings
-  for (const [k, sp, w] of [[1.28, 1, 1.5], [1.42, -.6, 1], [1.12, 1.8, 2.5]]) {
-    ctx.save(); ctx.translate(cx, cy); ctx.scale(1, .32); ctx.rotate(rot * sp);
-    arc(0, 0, r * k, 0, Math.PI * 1.55, w, fg, 10); ctx.restore();
-  }
-  // equator scan line
-  const sy = cy + Math.sin(now / 900) * r * .9;
-  ctx.globalAlpha = .45; ctx.fillStyle = hi; ctx.fillRect(cx - Math.sqrt(Math.max(0, r * r - (sy - cy) ** 2)), sy, 2 * Math.sqrt(Math.max(0, r * r - (sy - cy) ** 2)), 1.5);
-  ctx.globalAlpha = 1;
-  if (F > 0) arc(cx, cy, r * (1.5 + (1.4 - F) * .5), 0, Math.PI * 2, 2, hi, 20);
+let ws;
+function connect() {
+  ws = new WebSocket(`ws://${location.host}/ws`);
+  ws.onopen = () => document.body.classList.remove("offline");
+  ws.onmessage = m => handle(JSON.parse(m.data));
+  ws.onclose = () => { document.body.classList.add("offline"); setState("offline"); setTimeout(connect, 1500); };
+}
+const send = o => ws && ws.readyState === 1 && ws.send(JSON.stringify(o));
+canvas.addEventListener("click", e => { const r = canvas.getBoundingClientRect(); const dx = e.clientX - r.left - r.width / 2, dy = e.clientY - r.top - r.height / 2;
+  if (Math.hypot(dx, dy) < r.width * .3) send({ cmd: "activate" }); });
+addEventListener("keydown", e => { if (e.key === "t" || e.key === "T") { setTheme(S.theme === "reactor" ? "hologram" : "reactor"); send({ cmd: "theme", value: S.theme }); } });
+
+// ======================================================================= boot
+function scramble(el, final, ms) {
+  const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789#%&*"; const start = performance.now();
+  (function step() { const k = Math.min(1, (performance.now() - start) / ms);
+    el.textContent = final.split("").map((c, i) => (c === "." || i / final.length < k) ? c : chars[Math.random() * chars.length | 0]).join("");
+    if (k < 1) requestAnimationFrame(step); })();
+}
+let booted = false;
+function boot() {
+  booted = true; S.boot = 0; $("boot").classList.remove("done"); document.body.classList.add("booting");
+  const checks = ["NEURAL CORE", "VOICE PRINT DATABASE", "AUDIO SENSORS", "CLAUDE UPLINK", "SYSTEM TELEMETRY", "ALL SYSTEMS ONLINE"];
+  scramble($("bname"), "J.A.R.V.I.S.", 1400);
+  const start = performance.now(), total = 2900;
+  (function step() { const k = Math.min(1, (performance.now() - start) / total);
+    $("bprog").style.width = (k * 100) + "%";
+    const i = Math.min(checks.length - 1, Math.floor(k * checks.length));
+    $("bchk").innerHTML = `${checks[i]} … <b>${k >= 1 ? "READY" : Math.round(k * 100) + "%"}</b>`;
+    if (k < 1) requestAnimationFrame(step);
+    else { setTimeout(() => { $("boot").classList.add("done"); document.body.classList.remove("booting"); }, 350); } })();
 }
 
-if (location.search.includes("noboot")) $("boot").classList.add("done"); else boot(false);
-connect(); requestAnimationFrame(frame);
+// ======================================================================= demo data (screenshots: ?demo)
+function demo() {
+  handle({ type: "hello", theme: PARAMS.get("theme") || "reactor", config: { user: "Vishnu", voice: true } });
+  let k = 0; setInterval(() => { k++; handle({ type: "stats", cpu: 18 + 14 * Math.abs(Math.sin(k / 4)) + Math.random() * 8, procs: 304, uptime: 556000,
+    gpu: { util: 30 + 25 * Math.abs(Math.sin(k / 6)), temp: 53, mem_pct: 41, name: "RTX 4050 Laptop GPU" }, ram: 67, ram_used_gb: 10.4,
+    battery: { pct: 100, plugged: true }, disks: [{ name: "C:", pct: 85, free_gb: 35 }, { name: "D:", pct: 31, free_gb: 346 }, { name: "E:", pct: 72, free_gb: 62 }],
+    net_down: 40000 + Math.random() * 900000, net_up: 9000 + Math.random() * 90000 }); }, 120);
+  handle({ type: "weather", city: "Hyderabad", temp: 27, feels: 29, humidity: 48, wind: 9, condition: "Partly cloudy", hi: 31, lo: 19,
+           t_hi: 30, t_lo: 18, t_condition: "Clear", sunrise: "06:31", sunset: "17:42" });
+  handle({ type: "voice_id", name: "Vishnu", score: .82 }); handle({ type: "brain", model: "Opus 5.5" });
+  handle({ type: "meter", session: "$0.11", left: "$4.85", cost: "≈$0.071" });
+  for (const [n, ok] of [["system_status", 1], ["open_app", 1], ["start_project", 1], ["open_in_editor", 1], ["check_project", 1]]) { handle({ type: "tool", name: n }); handle({ type: "tool_end", name: n, ok }); }
+  handle({ type: "user", text: "Start a project on a face recognition attendance system", who: "VISHNU" });
+  handle({ type: "state", value: PARAMS.get("state") || "speaking" });
+  if (PARAMS.get("state") === "thinking") handle({ type: "progress", text: "Drafting the implementation plan…" });
+  handle({ type: "say", text: "Done, sir. The project is set up with a five-phase plan, and it's open in Antigravity." });
+}
+
+setTheme("reactor");
+requestAnimationFrame(frame);
+if (PARAMS.has("noboot")) { booted = true; S.boot = 1; $("boot").classList.add("done"); document.body.classList.remove("booting"); }
+else if (!PARAMS.has("wait")) boot();   // ?wait: running in the background; boot on the first wake
+if (PARAMS.has("demo")) demo(); else connect();
 </script>
 </body>
 </html>

@@ -43,11 +43,21 @@ hud:                       # the sci-fi interface (Phase 4)
   hide_when_idle: true     # minimise the HUD when JARVIS goes back to sleep
   port: 8765
   hotkey: ctrl+alt+j       # wakes JARVIS from any app ("" to turn off)
+  weather_city: ""         # your city, e.g. Hyderabad, for the weather panel (free Open-Meteo, no key)
 
 dev:                       # developer mode (Phase 5)
   projects_root: E:/Projects   # where "start a project on X" creates folders
   editor: antigravity      # antigravity | vscode | cursor, or any command on PATH
   watch_interval: 4        # seconds between checks while watching a project for errors
+
+devops:                    # DevOps guardian (Phase 6). Vercel: put VERCEL_TOKEN=... in .env
+  enabled: true
+  sites: []                # e.g. ["https://myapp.vercel.app"]: alerts when one goes down
+  github_repos: []         # e.g. ["yourname/myapp"]: alerts when GitHub Actions fail (uses gh login)
+  poll_seconds: 60
+
+comms:                     # communication (Phase 7). Google: python -m jarvis --google-login
+  default_country_code: "91"   # for phone numbers saved without a country code
 
 billing:
   credit_usd: 5.00         # API credit you bought; the cost meter shows roughly what's left (0 = hide)

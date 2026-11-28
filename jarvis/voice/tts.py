@@ -11,9 +11,12 @@ import logging
 import queue
 import re
 import threading
+import time
 
 import numpy as np
 import sounddevice as sd
+
+from jarvis.events import bus
 
 log = logging.getLogger(__name__)
 
@@ -43,7 +46,7 @@ class Speaker:
         self._pending = 0
         self._lock = threading.Lock()
         self._generation = 0  # bumped by stop(), so work already queued is skipped
-        self.online = True
+        self._offline_until = 0.0  # after an Edge-TTS failure, use the Windows voice until then
         threading.Thread(target=self._synth_worker, daemon=True, name="tts-synth").start()
         threading.Thread(target=self._play_worker, daemon=True, name="tts-play").start()
 
@@ -87,10 +90,23 @@ class Speaker:
 
         asyncio.run(all_of_them())
 
-    def play_now(self, audio: np.ndarray) -> None:
+    def play_now(self, audio: np.ndarray, text: str = "") -> None:
         """Play prepared audio and wait until it finishes."""
+        if text:
+            bus.emit("say", text=text)
         sd.play(audio, TTS_RATE)
         sd.wait()
+
+    def say_prepared(self, text: str, cache: dict[str, np.ndarray]) -> None:
+        """Queue a line, using ready-made audio when there is some (no synthesis delay). Doesn't wait."""
+        audio = cache.get(text)
+        if audio is None:
+            self._enqueue(text)
+            return
+        with self._lock:
+            self._pending += 1
+            self._idle.clear()
+            self._text_q.put((self._generation, text, audio))
 
     @property
     def speaking(self) -> bool:
@@ -120,7 +136,7 @@ class Speaker:
         with self._lock:
             self._pending += 1
             self._idle.clear()
-            self._text_q.put((self._generation, text))
+            self._text_q.put((self._generation, text, None))
 
     def _done_one(self, gen: int) -> None:
         with self._lock:
@@ -133,16 +149,15 @@ class Speaker:
     def _synth_worker(self) -> None:
         loop = asyncio.new_event_loop()
         while True:
-            gen, text = self._text_q.get()
+            gen, text, audio = self._text_q.get()
             if gen != self._generation:
                 continue
-            audio = None
-            if self.online:
+            if audio is None and time.monotonic() >= self._offline_until:
                 try:
                     audio = loop.run_until_complete(self._edge(text))
                 except Exception as e:
-                    log.warning("Edge-TTS failed (%s); using the Windows voice", e)
-                    self.online = False  # don't wait on the network for every sentence
+                    log.warning("Edge-TTS failed (%s); using the Windows voice for a minute", e)
+                    self._offline_until = time.monotonic() + 60  # don't wait on the network for every sentence
             self._audio_q.put((gen, audio, text))
 
     async def _edge(self, text: str) -> np.ndarray:
@@ -162,6 +177,7 @@ class Speaker:
             gen, audio, text = self._audio_q.get()
             if gen != self._generation:
                 continue
+            bus.emit("say", text=text)  # the HUD subtitle shows the sentence being spoken right now
             try:
                 if audio is not None:
                     sd.play(audio, TTS_RATE)

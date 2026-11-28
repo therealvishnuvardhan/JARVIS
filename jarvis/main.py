@@ -9,6 +9,7 @@ import argparse
 import getpass
 import os
 import sys
+import threading
 import time
 import warnings
 
@@ -25,6 +26,9 @@ from jarvis.events import bus
 from jarvis.log import audit, setup_logging
 from jarvis.tools import load_tools
 
+if sys.stdout is None or "--background" in sys.argv:  # pythonw (background): no console to print to
+    from jarvis.service import redirect_output
+    redirect_output()
 for _stream in (sys.stdout, sys.stderr):  # symbols like ⚡ ≈ → must not crash older Windows consoles
     if hasattr(_stream, "reconfigure"):
         _stream.reconfigure(encoding="utf-8", errors="replace")
@@ -110,6 +114,33 @@ def _cost_report(cfg: Config, ledger: CostLedger) -> None:
     console.print("[dim]Estimates at list prices. The exact figure is on the Usage page at console.anthropic.com.[/]")
 
 
+GOOGLE_STEPS = """[bold]One-time Google setup (about 5 minutes):[/]
+  1. Open https://console.cloud.google.com and create a project (any name, e.g. "jarvis").
+  2. APIs & Services > Library: enable [bold]Gmail API[/], [bold]Google Calendar API[/] and [bold]People API[/].
+  3. APIs & Services > OAuth consent screen: User type External, fill in the app name, and add your own
+     Gmail address under Test users.
+  4. APIs & Services > Credentials > Create credentials > OAuth client ID > Application type [bold]Desktop app[/].
+     Download the JSON and save it as  E:\\JARVIS\\data\\google\\credentials.json
+  5. Run again:  .venv\\Scripts\\python -m jarvis --google-login"""
+
+SLOW_TOOLS = {  # tools worth a spoken "working on it" (tool name -> what the HUD shows)
+    "start_project": "Setting up the project", "check_project": "Running checks",
+    "run_command": "Running command", "watch_project": "Starting the watcher",
+}
+
+
+def _progress_kind(reason: str) -> tuple[str, str]:
+    """Which 'working on it' line fits why the request went to the expert model."""
+    r = reason.lower()
+    if any(w in r for w in ("plan", "project", "design", "schedule", "roadmap")):
+        return "plan", "Drafting the plan"
+    if any(w in r for w in ("code", "debug", "bug", "error", "fix", "program", "script")):
+        return "code", "Working on the code"
+    if any(w in r for w in ("write", "essay", "email", "draft", "letter", "summar")):
+        return "write", "Drafting"
+    return "think", "Thinking it through"
+
+
 def _level_emitter():
     """Mic level -> HUD, at most ~12 times a second."""
     last = [0.0]
@@ -166,13 +197,45 @@ def run() -> None:
     parser.add_argument("--hud", action="store_true", help="show the sci-fi HUD in typed mode too")
     parser.add_argument("--no-hud", action="store_true", help="don't show the HUD")
     parser.add_argument("--set-pin", action="store_true", help="set the PIN used for high-risk actions")
+    parser.add_argument("--background", action="store_true", help="run hidden (tray icon), wake on your call")
+    parser.add_argument("--install", action="store_true", help="start JARVIS with Windows, in the background")
+    parser.add_argument("--uninstall", action="store_true", help="stop starting JARVIS with Windows")
+    parser.add_argument("--google-login", action="store_true", help="connect Gmail, Calendar and Contacts")
     args = parser.parse_args()
+    if args.background:
+        args.voice = True
 
-    if sys.platform == "win32":
+    if sys.platform == "win32" and not args.background:
         os.system("")  # enable ANSI colours in older consoles
 
     setup_logging()
     cfg = load_config()
+
+    if args.google_login:
+        from jarvis.comms import google
+        try:
+            console.print("A browser window will open: sign in with your Google account and allow access.")
+            console.print(f"[green]Connected to {google.login()}.[/] Gmail, Calendar and Contacts are ready.")
+        except google.GoogleNotConnected as e:
+            console.print(f"[yellow]{e}[/]\n{GOOGLE_STEPS}")
+        return
+
+    if args.install or args.uninstall:
+        from jarvis import service
+        if args.install:
+            path = service.install()
+            console.print(f"[green]Done.[/] JARVIS now starts with Windows in the background ({path}),\n"
+                          "and it's starting now. Look for the reactor icon by the clock. Say 'Hey JARVIS' any time.")
+        else:
+            console.print("Removed from startup." if service.uninstall() else "JARVIS wasn't set to start with Windows.")
+        return
+
+    if args.voice:
+        from jarvis import service
+        if not service.claim_single_instance():  # already running: wake that one instead
+            woke = service.wake_running_instance(int(cfg.hud["port"]))
+            console.print("JARVIS is already running" + (", so I've woken it." if woke else "."))
+            return
 
     if args.set_pin:
         _set_pin_flow()
@@ -208,6 +271,7 @@ def run() -> None:
     state = {"streaming": False}
 
     def on_text(text: str) -> None:
+        state["active"] = time.monotonic()
         if not state["streaming"]:
             console.print(f"\n[bold cyan]{cfg.assistant_name}[/] ", end="")
             state["streaming"] = True
@@ -222,9 +286,12 @@ def run() -> None:
 
     def on_tool_start(name: str, tool_args: dict) -> None:
         state["streaming"] = False
+        state["active"] = time.monotonic()
         shown = ", ".join(f"{k}={v!r}" for k, v in tool_args.items())
         console.print(f"\n[dim]  ⚙ {name}({shown})[/]", end="")
         bus.emit("tool", name=name, args=tool_args)
+        if voice and name in SLOW_TOOLS:
+            voice.progress(name, SLOW_TOOLS[name])
 
     def on_tool_end(name: str, result: str, ok: bool) -> None:
         if not ok:
@@ -243,6 +310,9 @@ def run() -> None:
         state["streaming"] = False
         console.print(f"\n[dim magenta]  ↗ handing to {display_name(model)}{f' ({reason})' if reason else ''}[/]", end="")
         bus.emit("escalate", model=display_name(model), reason=reason)
+        if voice:  # tell the user what's happening instead of going quiet while the expert thinks
+            kind, hud_text = _progress_kind(reason)
+            voice.progress(kind, f"{display_name(model)} · {hud_text}")
 
     agent = Agent(cfg=cfg, tools=tools, gate=gate,
                   callbacks=Callbacks(on_text, on_tool_start, on_tool_end, on_notice, on_escalate))
@@ -251,13 +321,34 @@ def run() -> None:
     hud = None
     if cfg.hud["enabled"] and not args.no_hud and (voice or args.hud):
         from jarvis.hud.controller import HudController
-        hud = HudController(cfg, on_activate=(lambda: voice.trigger("hud")) if voice else None)
+        from jarvis.voice.voiceid import load_profiles
+        owner = next((n for n, p in load_profiles().items() if p["role"] == "owner"), "")
+        hud = HudController(cfg, on_activate=(lambda: voice.trigger("hud")) if voice else None,
+                            background=args.background, user=owner, voice=bool(voice))
         try:
             hud.start()
             console.print(f"[dim]HUD: {hud.server.url}  (press T in it to switch theme)[/]")
         except OSError as e:
             console.print(f"[yellow]HUD couldn't start ({e}). Is another JARVIS already running?[/]")
             hud = None
+
+    tray = None
+    if voice:  # tray icon: wake, pause listening, quit
+        import _thread
+        from jarvis.service import Tray
+
+        def set_paused(p: bool) -> None:
+            voice.muted = p
+            bus.emit("notice", text="Listening paused" if p else "Listening resumed")
+        def quit_jarvis() -> None:
+            voice.quitting = True
+            _thread.interrupt_main()
+        tray = Tray(on_wake=lambda: voice.trigger("tray"), on_quit=quit_jarvis, on_pause=set_paused)
+        try:
+            tray.start()
+        except Exception as e:
+            console.print(f"[yellow]No tray icon ({e}).[/]")
+            tray = None
     # Error-watcher alerts: spoken in voice mode, printed when typing.
     from jarvis.dev import watcher
 
@@ -265,6 +356,20 @@ def run() -> None:
         bus.emit("alert", title=a["title"], text=a["text"])
         console.print(f"\n[bold yellow]⚠ {a['title']}[/]\n[yellow]{a['text']}[/]\n[dim]Ask me to fix it.[/]")
     watcher.ALERT_SINK = voice.alerts.put if voice else typed_alert
+
+    # DevOps guardian (Phase 6): watches Vercel, sites and CI in the background.
+    from jarvis.devops import sentinel as sentinel_mod
+    d = cfg.devops
+    if d["enabled"]:
+        sentinel_mod.SENTINEL = sentinel_mod.Sentinel(
+            sentinel_mod.SentinelConfig(sites=list(d["sites"] or []), github_repos=list(d["github_repos"] or []),
+                                        poll_seconds=int(d["poll_seconds"])),
+            alert=lambda a: (voice.alerts.put(a) if voice else typed_alert(a)))
+        if sentinel_mod.SENTINEL.active:
+            sentinel_mod.SENTINEL.start()
+            what = [n for n, on in (("Vercel", sentinel_mod.SENTINEL.vercel), ("sites", d["sites"]),
+                                    ("CI", d["github_repos"])) if on]
+            console.print(f"[dim]DevOps guardian watching: {', '.join(what)}.[/]")
 
     if voice:
         voice.mic.on_level = _level_emitter()
@@ -287,13 +392,34 @@ def run() -> None:
 
         def ask(text: str) -> str | None:
             state["streaming"], state["replied"] = False, False
-            return _ask_safely(agent, text)
+            state["active"] = time.monotonic()
+            done = threading.Event()
 
+            def still_working() -> None:  # long silence while busy: say so, at most twice
+                said = 0
+                while not done.wait(1.0) and said < 2:
+                    if time.monotonic() - state["active"] > 14 and not voice.speaker.speaking:
+                        voice.progress("still")
+                        state["active"] = time.monotonic()
+                        said += 1
+            threading.Thread(target=still_working, daemon=True).start()
+            try:
+                return _ask_safely(agent, text)
+            finally:
+                done.set()
+                bus.emit("reply_end")
+
+        if args.background and tray:
+            tray.notify("J.A.R.V.I.S. is running", f"Say 'Hey {cfg.assistant_name}', clap twice or press "
+                                                    f"{cfg.hud['hotkey'].upper()}.")
         try:
-            run_voice(cfg, console, voice, gate, ask, lambda: _after_request(cfg, agent, ledger))
+            run_voice(cfg, console, voice, gate, ask, lambda: _after_request(cfg, agent, ledger),
+                      announce=not args.background)
         finally:
             if hud:
                 hud.window.close()
+            if tray:
+                tray.stop()
         return
     console.print(f"[bold cyan]{cfg.assistant_name}[/] Systems online. How can I help, {cfg.user_title}?")
 

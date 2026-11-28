@@ -82,43 +82,70 @@ class Voice:
         self.woke_by = ""                           # "wake word" | "name" | "clap" | "hotkey" | "hud"
         self.wake_audio: np.ndarray | None = None   # the speech that woke JARVIS (for voice ID)
         self.last_audio: np.ndarray | None = None   # the last thing hear() recorded
-        # Greetings are made in the background at start-up, so "Hey JARVIS" gets an instant reply.
-        self._greetings: dict[str, np.ndarray] = {}
-        self._last_wake = 0.0
-        threading.Thread(target=self.speaker.prepare, args=(self._greeting_texts(), self._greetings),
-                         daemon=True, name="prepare-greetings").start()
+        self.muted = False                          # tray "pause listening": ignore the mic entirely
+        self.quitting = False                       # set by the tray's Quit, so Ctrl+C-style interrupts exit
+        # Short lines are made in the background at start-up, so they play instantly when needed.
+        self._clips: dict[str, np.ndarray] = {}
+        self._greeted_on = ""                       # date of the last full greeting
+        self._last_progress = 0.0
+        threading.Thread(target=self.speaker.prepare, args=(self._greeting_texts() + list(self._progress_lines().values()),
+                                                            self._clips), daemon=True, name="prepare-clips").start()
 
     def trigger(self, source: str) -> None:
-        """Wake JARVIS without speaking (hotkey, HUD click)."""
+        """Wake JARVIS without speaking (hotkey, HUD click, tray)."""
         self._manual_source = source
         self._manual.set()
+
+    # ------------------------------------------------------------ what JARVIS says on its own
 
     def _greeting_texts(self) -> list[str]:
         t = self.cfg.user_title
         return [f"Good {p}, {t}. How can I help?" for p in ("morning", "afternoon", "evening")] + \
-               [f"Yes, {t}?", f"At your service, {t}.", f"I'm here, {t}.", f"How can I help, {t}?",
-                f"Hello {t}. What can I do for you?"]
+               [f"Yes, {t}?", f"Welcome back, {t}.", f"At your service, {t}.", f"I'm listening, {t}.", f"Go ahead, {t}."]
+
+    def _progress_lines(self) -> dict[str, str]:
+        t = self.cfg.user_title
+        return {
+            "plan": f"On it, {t}. Planning that out now.",
+            "code": f"Give me a moment, {t}. I'm looking into the code.",
+            "write": f"Drafting that for you now, {t}.",
+            "think": f"One moment, {t}. Thinking it through.",
+            "start_project": "Setting up the project.",
+            "check_project": "Running the checks.",
+            "run_command": "Running that now.",
+            "watch_project": "Starting the watcher.",
+            "still": f"Still working on it, {t}.",
+        }
 
     def acknowledge(self) -> None:
-        """Answer the wake word out loud: a time-of-day greeting the first time in a while, then short ones."""
+        """Answer the wake word out loud: a full greeting on the first wake of the day, then short ones."""
         texts = self._greeting_texts()
-        now = time.monotonic()
-        if now - self._last_wake > 30 * 60:
+        today = datetime.now().strftime("%Y-%m-%d")
+        if self._greeted_on != today:
             hour = datetime.now().hour
             text = texts[0 if hour < 12 else 1 if hour < 17 else 2]
+            self._greeted_on = today
         else:
             text = random.choice(texts[3:])
-        self._last_wake = now
         self.console.print(f"[bold cyan]{self.cfg.assistant_name}[/] {text}")
         self.mic.paused = True  # don't hear ourselves (or the tail of "Jarvis")
         try:
-            audio = self._greetings.get(text)
+            audio = self._clips.get(text)
             if audio is not None:
-                self.speaker.play_now(audio)
+                self.speaker.play_now(audio, text)
             else:
                 self.speaker.say(text)
         finally:
             self.mic.paused = False
+
+    def progress(self, kind: str, hud_text: str = "") -> None:
+        """Say a short "working on it" line during a slow task (at most one every few seconds)."""
+        line = self._progress_lines().get(kind)
+        bus.emit("progress", text=hud_text or (line or "").rstrip("."))
+        if not line or time.monotonic() - self._last_progress < 6:
+            return
+        self._last_progress = time.monotonic()
+        self.speaker.say_prepared(line, self._clips)
 
     def wait_for_wake(self, monitor: Callable[[int, float, str | None], None] | None = None) -> str:
         """Block until JARVIS is called. Returns anything said after the name in the same breath
@@ -150,7 +177,7 @@ class Voice:
                 self.woke_by, self.wake_audio = "alert", None
                 return ""
             chunk = self.mic.read(timeout=0.2)
-            if chunk is None:
+            if chunk is None or self.muted:
                 continue
             recent.append(chunk)
             score = self.wake.score(chunk)
@@ -304,12 +331,14 @@ def _show_match(console: Console, m: Match | None) -> None:
 
 
 def run_voice(cfg: Config, console: Console, voice: Voice, gate, ask: Callable[[str], str | None],
-              after_request: Callable[[], None]) -> None:
+              after_request: Callable[[], None], announce: bool = True) -> None:
     """ask(text) runs one request (its reply streams into voice.speaker) and returns an error message or None.
-    gate is the PermissionGate: its role is set from voice ID before each request."""
+    gate is the PermissionGate: its role is set from voice ID before each request.
+    announce=False starts silently (background mode at Windows login)."""
     title, name = cfg.user_title, cfg.assistant_name
     v = cfg.voice
-    voice.say(f"{name} online. Say 'Hey {name}' whenever you need me, {title}.")
+    if announce:
+        voice.say(f"{name} online. Say 'Hey {name}' whenever you need me, {title}.")
     if voice.vid and not voice.vid.enabled:
         console.print("[yellow]Voice ID is on, but no voice is enrolled yet, so I'll obey anyone.[/] "
                       "Enroll yours with: [bold].venv\\Scripts\\python -m jarvis --enroll YourName[/]")
@@ -402,8 +431,10 @@ def run_voice(cfg: Config, console: Console, voice: Voice, gate, ask: Callable[[
             gate.speaker = current.name if current else ""
             bus.emit("user", text=text, who=(current.name if current and current.name else "YOU").upper())
 
-            if DISMISS.match(text):
-                voice.say(f"Very good, {title}.")
+            if DISMISS.match(text):  # goodbye / that's all: close the HUD and go back to the background
+                bus.emit("state", value="speaking")
+                voice.say(random.choice([f"Very good, {title}. I'll be here.", f"Of course, {title}. Call if you need me.",
+                                         f"Standing by, {title}."]))
                 break
 
             # Tell the brain when someone other than the owner is speaking.
@@ -421,11 +452,15 @@ def run_voice(cfg: Config, console: Console, voice: Voice, gate, ask: Callable[[
                 voice.finish_speaking()
             except KeyboardInterrupt:
                 voice.speaker.stop()
+                if voice.quitting:
+                    break
                 console.print("\n[yellow]Cancelled.[/]")
             console.print()
             after_request()
             console.print(f"[dim]  ⏱ {time.monotonic() - started:.1f}s[/]")
             follow_up = True
+        if voice.quitting:
+            break
 
     bus.emit("state", value="standby")
     gate.role, gate.speaker = "owner", ""

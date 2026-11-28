@@ -49,7 +49,7 @@ def test_hud_server_replays_state_and_streams_events():
     srv = HudServer(_free_port(), "hologram", on_command=commands.append)
     srv.start()
     bus.emit("state", value="thinking")
-    bus.emit("user", text="hello", who="YOU")
+    bus.emit("tool", name="open_app", args={"name": "chrome"})
 
     async def client():
         async with aiohttp.ClientSession() as s:
@@ -66,7 +66,7 @@ def test_hud_server_replays_state_and_streams_events():
     seen, live = asyncio.run(client())
     types = [e["type"] for e in seen]
     assert seen[0]["type"] == "hello" and seen[0]["theme"] == "hologram"
-    assert "state" in types and "user" in types
+    assert "state" in types and "tool" in types
     assert live["text"] == "Hi there"
     time.sleep(0.2)
     assert commands == [{"cmd": "activate"}]

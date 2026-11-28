@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import inspect
 import re
+import types
 import typing
 from dataclasses import dataclass
 from enum import Enum
@@ -96,6 +97,11 @@ _PY_TO_JSON = {str: "string", int: "integer", float: "number", bool: "boolean"}
 
 def _json_type(hint: Any) -> dict[str, Any]:
     origin = get_origin(hint)
+    if origin in (typing.Union, types.UnionType):  # Optional[X] / X | None -> X
+        inner = [a for a in get_args(hint) if a is not type(None)]
+        if len(inner) == 1:
+            return _json_type(inner[0])
+        raise TypeError(f"Unsupported union type: {hint!r}")
     if origin is Literal:
         values = list(get_args(hint))
         return {"type": _PY_TO_JSON[type(values[0])], "enum": values}
@@ -133,7 +139,7 @@ def _schema_from_function(fn: Callable[..., Any]) -> tuple[str, dict[str, Any]]:
             prop["description"] = arg_docs[pname]
         if param.default is inspect.Parameter.empty:
             required.append(pname)
-        else:
+        elif param.default is not None:
             prop["default"] = param.default
         properties[pname] = prop
     schema = {"type": "object", "properties": properties, "required": required, "additionalProperties": False}
