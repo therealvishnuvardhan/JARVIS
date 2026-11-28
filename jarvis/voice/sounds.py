@@ -1,0 +1,28 @@
+"""Short UI sounds made in code, so there are no audio files to ship."""
+
+from __future__ import annotations
+
+import numpy as np
+import sounddevice as sd
+
+RATE = 24_000
+
+
+def _tone(freqs: list[float], length: float = 0.07, volume: float = 0.25) -> np.ndarray:
+    parts = []
+    for f in freqs:
+        t = np.linspace(0, length, int(RATE * length), endpoint=False)
+        envelope = np.minimum(1, np.minimum(t, length - t) * 60)  # soft edges, no clicks
+        parts.append(np.sin(2 * np.pi * f * t) * envelope * volume)
+    return np.concatenate(parts).astype(np.float32)
+
+
+WAKE = _tone([880, 1320])     # rising: "I'm listening"
+DONE = _tone([1320, 880])     # falling: "got it"
+SLEEP = _tone([660, 440], 0.09)
+
+
+def play(sound: np.ndarray, wait: bool = True) -> None:
+    sd.play(sound, RATE)
+    if wait:
+        sd.wait()

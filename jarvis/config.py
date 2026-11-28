@@ -34,6 +34,22 @@ class Config:
     credit_usd: float = 0.0                 # API credit you bought, to show what's left (0 = don't show)
     apps: dict[str, str] = field(default_factory=dict)
     search_roots: list[str] = field(default_factory=list)
+    voice: dict[str, Any] = field(default_factory=lambda: dict(VOICE_DEFAULTS))
+
+
+VOICE_DEFAULTS: dict[str, Any] = {
+    "wake_threshold": 0.5,           # 0-1: higher = fewer false wakes, but you may need to repeat yourself
+    "mic_gain": 1.0,                 # software boost for a quiet mic (python -m jarvis --mic-test suggests one)
+    "mic_device": None,              # None = Windows default microphone, or a device name / number
+    "stt_model": "large-v3-turbo",   # Whisper model on the GPU
+    "stt_device": "auto",            # auto | cuda | cpu
+    "stt_cpu_model": "small.en",     # used when the GPU isn't available
+    "end_silence": 0.9,              # seconds of silence that end your request
+    "max_request_seconds": 20,
+    "follow_up_seconds": 6,          # keep listening this long after a reply, without the wake word
+    "tts_voice": "en-GB-RyanNeural",
+    "tts_rate": "+5%",
+}
 
 
 def load_config(path: Path | None = None) -> Config:
@@ -60,4 +76,5 @@ def load_config(path: Path | None = None) -> Config:
         credit_usd=float((raw.get("billing") or {}).get("credit_usd", d.credit_usd) or 0),
         apps={str(k).lower(): str(v) for k, v in (raw.get("apps") or {}).items()},
         search_roots=[str(p) for p in (raw.get("search_roots") or [])],
+        voice={**VOICE_DEFAULTS, **(raw.get("voice") or {})},
     )

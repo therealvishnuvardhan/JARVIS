@@ -58,11 +58,12 @@ def _mode_text(cfg: Config, mode: str) -> str:
     return MODE_TEXT[mode].format(fast=display_name(cfg.fast_model), smart=display_name(cfg.smart_model))
 
 
-def _banner(cfg: Config) -> None:
+def _banner(cfg: Config, voice: bool = False) -> None:
+    hint = f"Say 'Hey {cfg.assistant_name}' to talk." if voice else "Type a request, or /help."
     console.print(Panel.fit(
         f"[bold cyan]J.A.R.V.I.S.[/]  [dim]v{__version__}[/]\n"
         f"[dim]Brain:[/] {_mode_text(cfg, cfg.mode)}\n"
-        f"[dim]Type a request, or /help.[/]",
+        f"[dim]{hint}[/]",
         border_style="cyan"))
 
 
@@ -104,8 +105,41 @@ def _cost_report(cfg: Config, ledger: CostLedger) -> None:
     console.print("[dim]Estimates at list prices. The exact figure is on the Usage page at console.anthropic.com.[/]")
 
 
+def _ask_safely(agent: Agent, text: str) -> str | None:
+    """Run one request. Returns a short error message for the user, or None if it went fine."""
+    audit("user_request", text=text)
+    try:
+        agent.ask(text)
+        return None
+    except anthropic.AuthenticationError:
+        msg = "The API key was rejected. Check ANTHROPIC_API_KEY in .env."
+    except anthropic.RateLimitError:
+        msg = "I'm being rate limited by the API. Give me a moment and try again."
+    except anthropic.APIConnectionError:
+        msg = "I can't reach the Claude API. Please check the internet connection."
+    except anthropic.APIStatusError as e:
+        msg = e.message
+        if "credit balance" in msg.lower():
+            msg = "Your API credit has run out. Top up at console.anthropic.com, under Billing."
+        else:
+            msg = f"API error {e.status_code}: {msg}"
+    console.print(f"\n[red]{msg}[/]")
+    return msg
+
+
+def _after_request(cfg: Config, agent: Agent, ledger: CostLedger) -> None:
+    if agent.last_stats.calls:
+        ledger.record(agent.last_stats)
+        audit("request_cost", usd=round(agent.last_stats.cost, 6), models=agent.last_stats.models)
+        _meter(cfg, agent.last_stats, ledger)
+    if agent.end_of_request_housekeeping():
+        console.print("[dim](Conversation was getting long, so I've started a fresh one.)[/]")
+
+
 def run() -> None:
     parser = argparse.ArgumentParser(prog="jarvis", description="J.A.R.V.I.S. personal assistant")
+    parser.add_argument("--voice", action="store_true", help="talk to JARVIS: say 'Hey JARVIS' to wake it")
+    parser.add_argument("--mic-test", action="store_true", help="check the microphone level and wake word")
     parser.add_argument("--set-pin", action="store_true", help="set the PIN used for high-risk actions")
     args = parser.parse_args()
 
@@ -119,13 +153,22 @@ def run() -> None:
         _set_pin_flow()
         return
 
+    if args.mic_test:
+        from jarvis.voice.session import Voice, mic_test
+        mic_test(console, Voice(cfg, console))
+        return
+
     if not os.environ.get("ANTHROPIC_API_KEY"):
         console.print("[red]No Anthropic API key found.[/] Copy [bold].env.example[/] to [bold].env[/] "
                       "and paste your key from https://console.anthropic.com")
         return
 
     tools = load_tools(cfg)
-    gate = PermissionGate(confirm=_confirm, ask_pin=_ask_pin)
+    voice = None
+    if args.voice:
+        from jarvis.voice.session import Voice  # heavy imports only when talking
+        voice = Voice(cfg, console)
+    gate = PermissionGate(confirm=voice.confirm if voice else _confirm, ask_pin=_ask_pin)
     ledger = CostLedger()
     state = {"streaming": False}
 
@@ -134,6 +177,8 @@ def run() -> None:
             console.print(f"\n[bold cyan]{cfg.assistant_name}[/] ", end="")
             state["streaming"] = True
         console.print(text, end="", markup=False)
+        if voice:
+            voice.speaker.feed(text)
 
     def on_tool_start(name: str, tool_args: dict) -> None:
         state["streaming"] = False
@@ -147,6 +192,9 @@ def run() -> None:
     def on_notice(msg: str) -> None:
         state["streaming"] = False
         console.print(f"\n[yellow]{msg}[/]", end="")
+        if voice:
+            voice.speaker.flush()
+            voice.speaker.feed(msg + "\n")
 
     def on_escalate(model: str, reason: str) -> None:
         state["streaming"] = False
@@ -155,10 +203,22 @@ def run() -> None:
     agent = Agent(cfg=cfg, tools=tools, gate=gate,
                   callbacks=Callbacks(on_text, on_tool_start, on_tool_end, on_notice, on_escalate))
 
-    _banner(cfg)
+    _banner(cfg, voice=bool(voice))
     if not pin_is_set():
         console.print("[dim]Tip: run `python -m jarvis --set-pin` to enable high-risk actions that need a PIN.[/]")
-    audit("session_start", mode=cfg.mode, fast=cfg.fast_model, smart=cfg.smart_model)
+    audit("session_start", mode=cfg.mode, fast=cfg.fast_model, smart=cfg.smart_model, voice=bool(voice))
+
+    if voice:
+        from jarvis.voice.session import run_voice
+        console.print(f"[dim]Voice: Whisper {voice.stt.name} on {voice.stt.device.upper()}, "
+                      f"speaking as {cfg.voice['tts_voice']}.[/]")
+
+        def ask(text: str) -> str | None:
+            state["streaming"] = False
+            return _ask_safely(agent, text)
+
+        run_voice(cfg, console, voice, ask, lambda: _after_request(cfg, agent, ledger))
+        return
     console.print(f"[bold cyan]{cfg.assistant_name}[/] Systems online. How can I help, {cfg.user_title}?")
 
     while True:
@@ -200,29 +260,12 @@ def run() -> None:
             continue
 
         state["streaming"] = False
-        audit("user_request", text=text)
         try:
-            agent.ask(text)
+            _ask_safely(agent, text)
         except KeyboardInterrupt:
             console.print("\n[yellow]Cancelled.[/]")
-        except anthropic.AuthenticationError:
-            console.print("\n[red]The API key was rejected. Check ANTHROPIC_API_KEY in .env.[/]")
-        except anthropic.RateLimitError:
-            console.print("\n[red]Rate limited by the API. Wait a moment and try again.[/]")
-        except anthropic.APIConnectionError:
-            console.print("\n[red]Can't reach the Claude API. Check your internet connection.[/]")
-        except anthropic.APIStatusError as e:
-            msg = e.message
-            if "credit balance" in msg.lower():
-                msg = "Your API credit has run out. Top up at console.anthropic.com (Billing)."
-            console.print(f"\n[red]API error {e.status_code}: {msg}[/]")
         console.print()
-        if agent.last_stats.calls:
-            ledger.record(agent.last_stats)
-            audit("request_cost", usd=round(agent.last_stats.cost, 6), models=agent.last_stats.models)
-            _meter(cfg, agent.last_stats, ledger)
-        if agent.end_of_request_housekeeping():
-            console.print("[dim](Conversation was getting long, so I've started a fresh one.)[/]")
+        _after_request(cfg, agent, ledger)
 
 
 if __name__ == "__main__":

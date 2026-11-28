@@ -1,0 +1,295 @@
+"""The voice loop: wait for "Hey JARVIS", listen, think, speak, then listen for a follow-up.
+
+After a reply, JARVIS keeps listening for a few seconds, so you can carry on talking without
+saying "Hey JARVIS" again. Silence (or "that's all") sends it back to waiting for the wake word.
+"""
+
+from __future__ import annotations
+
+import collections
+import logging
+import random
+import re
+import threading
+import time
+from datetime import datetime
+from dataclasses import dataclass, field
+from typing import Callable
+
+import numpy as np
+from rich.console import Console
+
+from jarvis.config import Config
+from jarvis.voice import sounds
+from jarvis.voice.listen import CHUNK_SECONDS, Recorder, WakeWord
+from jarvis.voice.mic import Microphone
+from jarvis.voice.stt import Transcriber
+from jarvis.voice.tts import Speaker
+
+log = logging.getLogger(__name__)
+
+YES = re.compile(r"\b(yes|yeah|yep|yup|sure|go ahead|do it|proceed|confirm(ed)?|affirmative|ok(ay)?|please do)\b", re.I)
+NO = re.compile(r"\b(no|nope|don't|do not|cancel|stop|wait|negative|abort)\b", re.I)
+DISMISS = re.compile(r"^\W*(that'?s all|that is all|thanks?,? that'?s it|go to sleep|goodbye|good night|"
+                     r"never ?mind|nothing|stop listening|dismissed)\b", re.I)
+# How Whisper may spell "Jarvis" in different accents.
+_NAMES = r"(jarvis|jarvis's|jervis|jarves|jarvish|javis|jaris|charvis)"
+WAKE_NAME = re.compile(rf"\b{_NAMES}\b", re.I)
+WAKE_ECHO = re.compile(rf"^\W*(hey|hi|okay|ok)?\W*{_NAMES}\b\W*", re.I)
+WAKE_BURST_MAX = 8.0  # seconds: longer speech is someone talking, not a wake-up
+
+
+def wake_remainder(text: str) -> str | None:
+    """If the text calls JARVIS, return what was said after the name ('' for just the name), else None."""
+    m = WAKE_NAME.search(text)
+    if not m:
+        return None
+    return text[m.end():].strip(" ,.!?-").strip()
+
+
+def is_yes(text: str) -> bool:
+    return bool(YES.search(text)) and not NO.search(text)
+
+
+@dataclass
+class Voice:
+    """Everything that hears and speaks. Built once at start-up (loading Whisper takes a few seconds)."""
+    cfg: Config
+    console: Console
+    mic: Microphone = field(init=False)
+    wake: WakeWord = field(init=False)
+    recorder: Recorder = field(init=False)
+    stt: Transcriber = field(init=False)
+    speaker: Speaker = field(init=False)
+
+    def __post_init__(self) -> None:
+        v = self.cfg.voice
+        with self.console.status("[cyan]Loading speech recognition (first run downloads the model)…[/]"):
+            self.stt = Transcriber(v["stt_model"], v["stt_device"], v["stt_cpu_model"])
+        self.wake = WakeWord(v["wake_threshold"])
+        self.recorder = Recorder(end_silence=v["end_silence"], max_seconds=v["max_request_seconds"])
+        self.speaker = Speaker(v["tts_voice"], v["tts_rate"])
+        self.mic = Microphone(gain=float(v["mic_gain"]), device=v["mic_device"])
+        # Greetings are made in the background at start-up, so "Hey JARVIS" gets an instant reply.
+        self._greetings: dict[str, np.ndarray] = {}
+        self._last_wake = 0.0
+        threading.Thread(target=self.speaker.prepare, args=(self._greeting_texts(), self._greetings),
+                         daemon=True, name="prepare-greetings").start()
+
+    def _greeting_texts(self) -> list[str]:
+        t = self.cfg.user_title
+        return [f"Good {p}, {t}. How can I help?" for p in ("morning", "afternoon", "evening")] + \
+               [f"Yes, {t}?", f"At your service, {t}.", f"I'm here, {t}.", f"How can I help, {t}?",
+                f"Hello {t}. What can I do for you?"]
+
+    def acknowledge(self) -> None:
+        """Answer the wake word out loud: a time-of-day greeting the first time in a while, then short ones."""
+        texts = self._greeting_texts()
+        now = time.monotonic()
+        if now - self._last_wake > 30 * 60:
+            hour = datetime.now().hour
+            text = texts[0 if hour < 12 else 1 if hour < 17 else 2]
+        else:
+            text = random.choice(texts[3:])
+        self._last_wake = now
+        self.console.print(f"[bold cyan]{self.cfg.assistant_name}[/] {text}")
+        self.mic.paused = True  # don't hear ourselves (or the tail of "Jarvis")
+        try:
+            audio = self._greetings.get(text)
+            if audio is not None:
+                self.speaker.play_now(audio)
+            else:
+                self.speaker.say(text)
+        finally:
+            self.mic.paused = False
+
+    def wait_for_wake(self, monitor: Callable[[int, float, str | None], None] | None = None) -> str:
+        """Block until JARVIS is called. Returns anything said after the name in the same breath
+        ("Jarvis, open Chrome" -> "open Chrome"), or '' if it was just the wake word.
+
+        Two detectors run side by side: openWakeWord (instant, but tuned to American voices) and
+        Whisper on each short burst of speech (works with any accent; ~0.3 s on the GPU).
+        monitor(level, wake_score, heard_text) is called for --mic-test.
+        """
+        vad = self.recorder.vad
+        self.wake.reset()
+        vad.reset_states()
+        self.mic.drain()
+        preroll: collections.deque[np.ndarray] = collections.deque(maxlen=4)
+        burst: list[np.ndarray] = []
+        silence = 0.0
+
+        while True:
+            chunk = self.mic.read()
+            if chunk is None:
+                continue
+            score = self.wake.score(chunk)
+            if monitor:
+                monitor(int(np.abs(chunk.astype(np.int32)).max()), score, None)
+            if score >= self.wake.threshold:
+                self.wake.reset()
+                log.info("woke by wake word (score %.2f)", score)
+                return ""
+
+            is_speech = vad.predict(chunk, frame_size=640) >= 0.5
+            if not burst:
+                preroll.append(chunk)
+                if is_speech:
+                    burst, silence = list(preroll), 0.0
+                continue
+            burst.append(chunk)
+            silence = 0.0 if is_speech else silence + CHUNK_SECONDS
+            if silence < 0.5 and len(burst) * CHUNK_SECONDS < WAKE_BURST_MAX:
+                continue
+
+            # A burst of speech just ended: did it call JARVIS? The mic keeps recording meanwhile,
+            # so a request said straight after the name isn't lost.
+            audio = np.concatenate(burst).astype(np.float32) / 32768.0
+            burst, silence = [], 0.0
+            preroll.clear()
+            text = self.stt.transcribe(audio)
+            log.info("wake check heard %r (%.1fs)", text, len(audio) / 16000)
+            if monitor:
+                monitor(0, 0.0, text)
+            rest = wake_remainder(text)
+            if rest is not None:
+                self.wake.reset()
+                log.info("woke by name, request=%r", rest)
+                return rest
+            vad.reset_states()
+
+    def hear(self, start_timeout: float, fresh: bool = True) -> str:
+        """Listen for one utterance and return its text ('' if nothing was said).
+        fresh=False keeps audio already buffered (speech that started right after the wake word)."""
+        if fresh:
+            self.mic.drain()
+        for _ in range(2):  # a second try if all we caught was the tail of "Hey Jarvis"
+            audio = self.recorder.record(self.mic, start_timeout)
+            if audio is None:
+                log.info("hear: no speech within %.0fs", start_timeout)
+                return ""
+            raw = self.stt.transcribe(audio)
+            text = WAKE_ECHO.sub("", raw).strip(" ,.!?-")
+            log.info("hear: %r (%.1fs of audio)", raw, len(audio) / 16000)
+            if text or not raw:
+                return text
+        return ""
+
+    def say(self, text: str) -> None:
+        self.mic.paused = True  # don't hear ourselves
+        try:
+            self.speaker.say(text)
+        finally:
+            self.mic.paused = False
+
+    def finish_speaking(self) -> None:
+        self.mic.paused = True
+        try:
+            self.speaker.flush()
+            self.speaker.wait()
+        finally:
+            self.mic.paused = False
+
+    def confirm(self, action: str) -> bool:
+        """Spoken yes/no for actions that need permission."""
+        self.finish_speaking()
+        self.console.print(f"\n[bold yellow]  ⚠  Permission needed:[/] {action}. [dim](say yes or no)[/]")
+        self.say(f"{action}. Shall I go ahead, {self.cfg.user_title}?")
+        answer = self.hear(start_timeout=7)
+        self.console.print(f"[bold green]  You ›[/] {answer or '(no answer)'}")
+        return is_yes(answer)
+
+
+def mic_test(console: Console, voice: Voice) -> None:
+    """Live mic level + wake detection, to check the mic and tune mic_gain / wake_threshold."""
+    import sounddevice as sd
+    console.print(f"[bold]Mic:[/] {sd.query_devices(voice.mic.device, 'input')['name']}  "
+                  f"[dim](gain x{voice.mic.gain})[/]")
+    console.print("Say [bold]'Hey Jarvis'[/] a few times, then a normal sentence. Ctrl+C to stop.\n")
+    peak = {"level": 0, "score": 0.0, "n": 0, "max_level": 0}
+
+    def monitor(level: int, score: float, heard: str | None) -> None:
+        if heard is not None:
+            console.print(f"\n  [cyan]heard:[/] {heard or '(nothing clear)'}")
+            return
+        peak["level"] = max(peak["level"], level)
+        peak["max_level"] = max(peak["max_level"], level)
+        peak["score"] = max(peak["score"], score)
+        peak["n"] += 1
+        if peak["n"] % 6 == 0:  # about twice a second
+            pct = peak["level"] / 327.67
+            bar = "█" * int(pct / 2.5)
+            colour = "red" if pct < 15 else "green" if pct < 90 else "yellow"
+            console.print(f"\r  level [{colour}]{bar:<40}[/] {pct:3.0f}%   wake {peak['score']:.2f}   ", end="")
+            peak["level"], peak["score"] = 0, 0.0
+
+    try:
+        while True:
+            rest = voice.wait_for_wake(monitor)
+            console.print(f"\n  [bold green]✓ WAKE DETECTED[/]" + (f" + request: {rest}" if rest else ""))
+            sounds.play(sounds.WAKE)
+    except KeyboardInterrupt:
+        pass
+    voice.mic.close()
+    loudest = peak["max_level"] / 327.67
+    console.print(f"\n\nLoudest: {loudest:.0f}% of full scale.")
+    if loudest < 30:
+        suggestion = min(8.0, round(voice.mic.gain * 50 / max(loudest, 1), 1))
+        console.print(f"[yellow]Your mic is quiet.[/] Set [bold]mic_gain: {suggestion}[/] under voice: in config.yaml, "
+                      "or raise the level in Windows: Settings > System > Sound > your microphone > Input volume.")
+
+
+def run_voice(cfg: Config, console: Console, voice: Voice, ask: Callable[[str], str | None],
+              after_request: Callable[[], None]) -> None:
+    """ask(text) runs one request (its reply streams into voice.speaker) and returns an error message or None."""
+    title, name = cfg.user_title, cfg.assistant_name
+    voice.say(f"{name} online. Say 'Hey {name}' whenever you need me, {title}.")
+
+    while True:
+        console.print(f"\n[dim]Listening for 'Hey {name}'… (Ctrl+C to quit)[/]")
+        try:
+            pending = voice.wait_for_wake()  # a request said in the same breath as the name, or ''
+        except KeyboardInterrupt:
+            break
+        follow_up = False
+        if len(pending.split()) < 2:  # just "Hey JARVIS": greet, then listen for the request
+            sounds.play(sounds.WAKE)
+            voice.acknowledge()
+
+        while True:  # one conversation: the first request, then follow-ups without the wake word
+            try:
+                if len(pending.split()) >= 2:
+                    text = pending
+                else:
+                    console.print("[dim cyan]  ● listening…[/]")
+                    text = voice.hear(cfg.voice["follow_up_seconds"] if follow_up else 7)
+                pending = ""
+            except KeyboardInterrupt:
+                break
+            if not text:
+                console.print("[dim]  (didn't hear a request; going back to sleep)[/]")
+                sounds.play(sounds.SLEEP)
+                break
+            console.print(f"\n[bold green]You ›[/] {text}")
+            if DISMISS.match(text):
+                voice.say(f"Very good, {title}.")
+                break
+
+            sounds.play(sounds.DONE, wait=False)
+            started = time.monotonic()
+            try:
+                error = ask(text)
+                if error:
+                    voice.speaker.say(error, wait=False)
+                voice.finish_speaking()
+            except KeyboardInterrupt:
+                voice.speaker.stop()
+                console.print("\n[yellow]Cancelled.[/]")
+            console.print()
+            after_request()
+            console.print(f"[dim]  ⏱ {time.monotonic() - started:.1f}s[/]")
+            follow_up = True
+
+    voice.speaker.stop()
+    voice.say(f"Goodbye, {title}.")
+    voice.mic.close()

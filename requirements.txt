@@ -9,5 +9,16 @@ comtypes>=1.4
 pywin32>=306
 screen-brightness-control>=0.24
 
+# Phase 2: voice
+numpy>=2.0
+scipy>=1.13
+sounddevice>=0.5
+openwakeword>=0.6        # "hey jarvis" wake word + Silero VAD (onnx)
+faster-whisper>=1.2      # speech to text
+nvidia-cublas-cu12       # GPU libraries for faster-whisper (ignored if there's no NVIDIA GPU)
+nvidia-cudnn-cu12>=9,<10
+edge-tts>=7.0            # JARVIS's voice
+miniaudio>=1.60          # decodes the voice audio
+
 # dev
 pytest>=8.0

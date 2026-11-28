@@ -2,7 +2,7 @@
 
 A personal AI assistant for Windows, powered by Claude. See `JARVIS_Master_Plan.pdf` for the full plan.
 
-**Current stage: Phase 1.** You type, JARVIS replies and acts on the PC. Voice comes in Phase 2.
+**Current stage: Phase 2.** Talk to JARVIS ("Hey JARVIS…") or type to it. It replies and acts on the PC.
 
 ## Setup
 
@@ -18,8 +18,33 @@ copy .env.example .env      # then paste your key from https://console.anthropic
 .venv\Scripts\python -m jarvis --set-pin
 
 # 4. Run
-.venv\Scripts\python -m jarvis
+.venv\Scripts\python -m jarvis --voice     # talk (or double-click jarvis.bat)
+.venv\Scripts\python -m jarvis             # type
 ```
+
+## Voice
+
+Say **"Hey JARVIS"**. A rising chime means it's listening. Say your request and pause. JARVIS answers
+out loud, then keeps listening for about 6 seconds, so you can carry on without the wake word. Stay
+quiet (falling chime) or say "that's all" and it goes back to waiting for "Hey JARVIS".
+
+| Part | What | Where it runs |
+|---|---|---|
+| Wake word | openWakeWord "hey jarvis" | laptop CPU |
+| End of speech | Silero VAD | laptop CPU |
+| Speech to text | faster-whisper `large-v3-turbo` (about 0.3 s per request) | your RTX GPU (falls back to the CPU) |
+| Voice | Edge-TTS `en-GB-RyanNeural`, spoken sentence by sentence as the reply streams | online (offline: Windows voice) |
+
+Two wake detectors run together: openWakeWord (instant) and Whisper listening for the name "Jarvis" in
+short bursts of speech (works with any accent, all on the laptop). You can also say it in one breath:
+"Jarvis, open Chrome".
+
+**Not waking up?** Run `.venv\Scripts\python -m jarvis --mic-test`. It shows a live mic level, the wake
+score and what Whisper heard, and suggests a `mic_gain` if your mic is quiet.
+
+Actions that need permission are asked out loud: answer "yes" or "no". Ctrl+C stops JARVIS mid-sentence;
+press it again while it's waiting to quit. Tune the wake sensitivity, voice and timings under `voice:` in
+`config.yaml`. The first `--voice` run downloads the Whisper model (about 1.6 GB).
 
 ## Things to try
 
@@ -67,6 +92,13 @@ jarvis/
     costs.py            cost meter: per-request estimate, session and all-time totals
     persona.py          JARVIS's personality and rules (system prompt)
     permissions.py      SAFE / CONFIRM / VERIFY / BLOCKED gate, PIN storage
+  voice/
+    session.py          the voice loop: wake -> listen -> think -> speak -> follow-up
+    mic.py              microphone stream (16 kHz, 80 ms chunks)
+    listen.py           wake word + recording until you pause
+    stt.py              Whisper speech to text (GPU)
+    tts.py              JARVIS's voice, streamed sentence by sentence
+    sounds.py           chimes
   tools/
     registry.py         @tool decorator: builds the schema from type hints + docstring
     system.py           time, status, volume, brightness, lock, power
