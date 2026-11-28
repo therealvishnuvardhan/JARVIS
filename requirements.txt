@@ -1,0 +1,13 @@
+# Phase 0-1: brain + PC control (Python 3.12)
+anthropic>=2.14
+python-dotenv>=1.0
+pyyaml>=6.0
+rich>=13.0
+psutil>=6.0
+pycaw>=20240316
+comtypes>=1.4
+pywin32>=306
+screen-brightness-control>=0.24
+
+# dev
+pytest>=8.0

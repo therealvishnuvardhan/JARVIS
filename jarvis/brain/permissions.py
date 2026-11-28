@@ -1,0 +1,66 @@
+"""Permission gate: decides whether a tool call may run.
+
+The gate is enforced in code, so it holds no matter what the model decides.
+Prompts go through callbacks so the same gate works for the terminal now and voice later.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import os
+from typing import Any, Callable
+
+from jarvis.config import DATA_DIR
+from jarvis.tools.registry import Tier, Tool
+
+PIN_FILE = DATA_DIR / "pin.hash"
+
+ConfirmFn = Callable[[str], bool]       # shows a question, returns True for "yes"
+PinFn = Callable[[], str]               # asks for the PIN, returns what was entered
+
+
+class PermissionGate:
+    def __init__(self, confirm: ConfirmFn, ask_pin: PinFn):
+        self._confirm = confirm
+        self._ask_pin = ask_pin
+
+    def check(self, t: Tool, args: dict[str, Any]) -> tuple[bool, str]:
+        """Return (allowed, reason)."""
+        tier = t.tier_for(args)
+        action = t.describe(args)
+        if tier is Tier.SAFE:
+            return True, "safe"
+        if tier is Tier.BLOCKED:
+            return False, "This action is blocked by JARVIS's safety rules."
+        if not self._confirm(action):
+            return False, "The user declined this action."
+        if tier is Tier.VERIFY:
+            if not pin_is_set():
+                return False, "This action needs a PIN, but none is set. Ask the user to run: python -m jarvis --set-pin"
+            if not check_pin(self._ask_pin()):
+                return False, "Wrong PIN. Action cancelled."
+        return True, tier.value
+
+
+# ---------------------------------------------------------------- PIN storage (salted PBKDF2)
+
+def _hash(pin: str, salt: bytes) -> bytes:
+    return hashlib.pbkdf2_hmac("sha256", pin.encode(), salt, 200_000)
+
+
+def set_pin(pin: str) -> None:
+    PIN_FILE.parent.mkdir(parents=True, exist_ok=True)
+    salt = os.urandom(16)
+    PIN_FILE.write_text(salt.hex() + ":" + _hash(pin, salt).hex(), encoding="utf-8")
+
+
+def pin_is_set() -> bool:
+    return PIN_FILE.exists()
+
+
+def check_pin(pin: str) -> bool:
+    if not pin_is_set():
+        return False
+    salt_hex, hash_hex = PIN_FILE.read_text(encoding="utf-8").strip().split(":")
+    return hmac.compare_digest(_hash(pin, bytes.fromhex(salt_hex)).hex(), hash_hex)

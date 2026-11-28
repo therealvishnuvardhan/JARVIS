@@ -1,0 +1,46 @@
+# J.A.R.V.I.S. configuration
+
+assistant:
+  name: JARVIS
+  user_title: sir          # how JARVIS addresses you ("sir", "boss", your name...)
+  user_name: ""            # optional, e.g. "Tony"
+
+brain:
+  # Hybrid brain: the fast model answers everything first and hands hard requests
+  # (planning, coding, debugging, analysis, long multi-step tasks) to the smart model.
+  mode: auto               # auto = hybrid | fast = always fast model | smart = always smart model
+  fast_model: claude-haiku-5-5
+  fast_effort: low         # low = quickest replies
+  smart_model: claude-opus-5-5
+  smart_effort: medium     # low | medium | high  (high = deeper thinking, slower, costs more)
+  max_tokens: 16000
+  max_tool_steps: 15       # safety cap on tool calls per request
+  web_search: true         # let JARVIS search the web (Anthropic server-side tool)
+  refusal_fallback: true   # Opus only: retry on a fallback model if a request is declined
+
+billing:
+  credit_usd: 5.00         # API credit you bought; the cost meter shows roughly what's left (0 = hide)
+
+# Spoken/typed app names -> how to launch them.
+# Values can be a command on PATH, a full path to an .exe, or a URI ("ms-settings:").
+# Anything not listed here (Antigravity, WhatsApp, Spotify, ...) is found in the Windows Start menu automatically.
+apps:
+  vs code: code
+  vscode: code
+  chrome: chrome
+  notepad: notepad
+  calculator: calc
+  file explorer: explorer
+  explorer: explorer
+  task manager: taskmgr
+  settings: "ms-settings:"
+
+# Folders searched by find_files (in this order).
+search_roots:
+  - ~/Desktop
+  - ~/Documents
+  - ~/Downloads
+  - ~/Pictures
+  - ~/Videos
+  - ~/Music
+  - E:/

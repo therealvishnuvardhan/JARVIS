@@ -1,0 +1,63 @@
+"""Loads config.yaml and .env from the project root."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import yaml
+from dotenv import load_dotenv
+
+ROOT = Path(__file__).resolve().parent.parent
+DATA_DIR = ROOT / "data"
+
+MODES = ("auto", "fast", "smart")
+EFFORTS = ("low", "medium", "high", "xhigh", "max")
+
+
+@dataclass
+class Config:
+    assistant_name: str = "JARVIS"
+    user_title: str = "sir"
+    user_name: str = ""
+    # Hybrid brain: the fast model answers first and hands hard requests to the smart model.
+    mode: str = "auto"                      # auto | fast (always fast model) | smart (always smart model)
+    fast_model: str = "claude-haiku-5-5"
+    fast_effort: str = "low"
+    smart_model: str = "claude-opus-5-5"
+    smart_effort: str = "medium"
+    max_tokens: int = 16000
+    max_tool_steps: int = 15
+    web_search: bool = True
+    refusal_fallback: bool = True
+    credit_usd: float = 0.0                 # API credit you bought, to show what's left (0 = don't show)
+    apps: dict[str, str] = field(default_factory=dict)
+    search_roots: list[str] = field(default_factory=list)
+
+
+def load_config(path: Path | None = None) -> Config:
+    load_dotenv(ROOT / ".env")
+    path = path or ROOT / "config.yaml"
+    raw: dict[str, Any] = yaml.safe_load(path.read_text(encoding="utf-8")) if path.exists() else {}
+    a = raw.get("assistant") or {}
+    b = raw.get("brain") or {}
+    d = Config()
+    mode = str(b.get("mode", d.mode)).lower()
+    return Config(
+        assistant_name=a.get("name", d.assistant_name),
+        user_title=a.get("user_title", d.user_title),
+        user_name=a.get("user_name", d.user_name) or "",
+        mode=mode if mode in MODES else d.mode,
+        fast_model=b.get("fast_model", d.fast_model),
+        fast_effort=b.get("fast_effort", d.fast_effort),
+        smart_model=b.get("smart_model", b.get("model", d.smart_model)),
+        smart_effort=b.get("smart_effort", b.get("effort", d.smart_effort)),
+        max_tokens=int(b.get("max_tokens", d.max_tokens)),
+        max_tool_steps=int(b.get("max_tool_steps", d.max_tool_steps)),
+        web_search=bool(b.get("web_search", d.web_search)),
+        refusal_fallback=bool(b.get("refusal_fallback", d.refusal_fallback)),
+        credit_usd=float((raw.get("billing") or {}).get("credit_usd", d.credit_usd) or 0),
+        apps={str(k).lower(): str(v) for k, v in (raw.get("apps") or {}).items()},
+        search_roots=[str(p) for p in (raw.get("search_roots") or [])],
+    )
