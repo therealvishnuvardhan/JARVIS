@@ -21,10 +21,12 @@ from rich.console import Console
 
 from jarvis.config import Config
 from jarvis.voice import sounds
+from jarvis.voice.clap import ClapDetector
 from jarvis.voice.listen import CHUNK_SECONDS, Recorder, WakeWord
 from jarvis.voice.mic import Microphone
 from jarvis.voice.stt import Transcriber
 from jarvis.voice.tts import Speaker
+from jarvis.voice.voiceid import Match, VoiceID
 
 log = logging.getLogger(__name__)
 
@@ -70,6 +72,11 @@ class Voice:
         self.recorder = Recorder(end_silence=v["end_silence"], max_seconds=v["max_request_seconds"])
         self.speaker = Speaker(v["tts_voice"], v["tts_rate"])
         self.mic = Microphone(gain=float(v["mic_gain"]), device=v["mic_device"])
+        self.clap = ClapDetector(float(v["clap_sensitivity"])) if v["clap_wake"] else None
+        self.vid = VoiceID(float(v["voice_id_threshold"])) if v["voice_id"] else None
+        self.woke_by = ""                           # "wake word" | "name" | "clap"
+        self.wake_audio: np.ndarray | None = None   # the speech that woke JARVIS (for voice ID)
+        self.last_audio: np.ndarray | None = None   # the last thing hear() recorded
         # Greetings are made in the background at start-up, so "Hey JARVIS" gets an instant reply.
         self._greetings: dict[str, np.ndarray] = {}
         self._last_wake = 0.0
@@ -113,9 +120,12 @@ class Voice:
         """
         vad = self.recorder.vad
         self.wake.reset()
+        if self.clap:
+            self.clap.reset()
         vad.reset_states()
         self.mic.drain()
         preroll: collections.deque[np.ndarray] = collections.deque(maxlen=4)
+        recent: collections.deque[np.ndarray] = collections.deque(maxlen=25)  # last 2 s, for voice ID
         burst: list[np.ndarray] = []
         silence = 0.0
 
@@ -123,12 +133,18 @@ class Voice:
             chunk = self.mic.read()
             if chunk is None:
                 continue
+            recent.append(chunk)
             score = self.wake.score(chunk)
             if monitor:
                 monitor(int(np.abs(chunk.astype(np.int32)).max()), score, None)
             if score >= self.wake.threshold:
                 self.wake.reset()
                 log.info("woke by wake word (score %.2f)", score)
+                self.woke_by, self.wake_audio = "wake word", np.concatenate(recent).astype(np.float32) / 32768.0
+                return ""
+            if self.clap and self.clap.feed(chunk):
+                log.info("woke by double clap")
+                self.woke_by, self.wake_audio = "clap", None
                 return ""
 
             is_speech = vad.predict(chunk, frame_size=640) >= 0.5
@@ -155,6 +171,7 @@ class Voice:
             if rest is not None:
                 self.wake.reset()
                 log.info("woke by name, request=%r", rest)
+                self.woke_by, self.wake_audio = "name", audio
                 return rest
             vad.reset_states()
 
@@ -163,11 +180,13 @@ class Voice:
         fresh=False keeps audio already buffered (speech that started right after the wake word)."""
         if fresh:
             self.mic.drain()
+        self.last_audio = None
         for _ in range(2):  # a second try if all we caught was the tail of "Hey Jarvis"
             audio = self.recorder.record(self.mic, start_timeout)
             if audio is None:
                 log.info("hear: no speech within %.0fs", start_timeout)
                 return ""
+            self.last_audio = audio
             raw = self.stt.transcribe(audio)
             text = WAKE_ECHO.sub("", raw).strip(" ,.!?-")
             log.info("hear: %r (%.1fs of audio)", raw, len(audio) / 16000)
@@ -197,7 +216,21 @@ class Voice:
         self.say(f"{action}. Shall I go ahead, {self.cfg.user_title}?")
         answer = self.hear(start_timeout=7)
         self.console.print(f"[bold green]  You ›[/] {answer or '(no answer)'}")
+        if self.vid and self.vid.enabled and self.last_audio is not None:
+            m = self.vid.identify(self.last_audio)
+            if m.checked and (m.name is None or m.role == "guest"):  # a short "yes" can't be checked
+                self.console.print(f"[red]  ✗ That answer wasn't from an approved voice "
+                                   f"(match {m.score:.2f}). Not proceeding.[/]")
+                return False
         return is_yes(answer)
+
+    def identify(self, audio: np.ndarray | None) -> Match | None:
+        """Who is talking? None when voice ID is off or nobody is enrolled yet."""
+        if not self.vid or not self.vid.enabled or audio is None:
+            return None
+        m = self.vid.identify(audio)
+        log.info("voice id: %s (%s) score %.2f checked=%s", m.name, m.role, m.score, m.checked)
+        return m
 
 
 def mic_test(console: Console, voice: Voice) -> None:
@@ -205,7 +238,8 @@ def mic_test(console: Console, voice: Voice) -> None:
     import sounddevice as sd
     console.print(f"[bold]Mic:[/] {sd.query_devices(voice.mic.device, 'input')['name']}  "
                   f"[dim](gain x{voice.mic.gain})[/]")
-    console.print("Say [bold]'Hey Jarvis'[/] a few times, then a normal sentence. Ctrl+C to stop.\n")
+    console.print("Say [bold]'Hey Jarvis'[/] a few times, clap twice, then say a normal sentence. "
+                  "Ctrl+C to stop.\n")
     peak = {"level": 0, "score": 0.0, "n": 0, "max_level": 0}
 
     def monitor(level: int, score: float, heard: str | None) -> None:
@@ -226,7 +260,12 @@ def mic_test(console: Console, voice: Voice) -> None:
     try:
         while True:
             rest = voice.wait_for_wake(monitor)
-            console.print(f"\n  [bold green]✓ WAKE DETECTED[/]" + (f" + request: {rest}" if rest else ""))
+            console.print(f"\n  [bold green]✓ WAKE DETECTED[/] by {voice.woke_by}"
+                          + (f" + request: {rest}" if rest else ""))
+            m = voice.identify(voice.wake_audio)
+            if m and m.checked:
+                console.print(f"  voice: {m.name or 'unknown'}" + (f" ({m.role})" if m.role else "")
+                              + f", match {m.score:.2f} (needs {voice.vid.threshold:.2f})")
             sounds.play(sounds.WAKE)
     except KeyboardInterrupt:
         pass
@@ -239,30 +278,70 @@ def mic_test(console: Console, voice: Voice) -> None:
                       "or raise the level in Windows: Settings > System > Sound > your microphone > Input volume.")
 
 
-def run_voice(cfg: Config, console: Console, voice: Voice, ask: Callable[[str], str | None],
+def _show_match(console: Console, m: Match | None) -> None:
+    if m is not None and m.checked:
+        who = f"{m.name} ({m.role})" if m.name else "unknown voice"
+        console.print(f"[dim]  🔊 {who} · match {m.score:.2f}[/]")
+
+
+def run_voice(cfg: Config, console: Console, voice: Voice, gate, ask: Callable[[str], str | None],
               after_request: Callable[[], None]) -> None:
-    """ask(text) runs one request (its reply streams into voice.speaker) and returns an error message or None."""
+    """ask(text) runs one request (its reply streams into voice.speaker) and returns an error message or None.
+    gate is the PermissionGate: its role is set from voice ID before each request."""
     title, name = cfg.user_title, cfg.assistant_name
+    v = cfg.voice
     voice.say(f"{name} online. Say 'Hey {name}' whenever you need me, {title}.")
+    if voice.vid and not voice.vid.enabled:
+        console.print("[yellow]Voice ID is on, but no voice is enrolled yet, so I'll obey anyone.[/] "
+                      "Enroll yours with: [bold].venv\\Scripts\\python -m jarvis --enroll YourName[/]")
+    stranger_line = "I'm sorry, I don't recognise your voice, so I can't take instructions from you."
+
+    def allowed(m: Match | None, current: Match | None) -> tuple[bool, Match | None]:
+        """Decide whether to obey, and who the conversation is with now."""
+        if m is None:                      # voice ID off / nobody enrolled: obey as before
+            return True, None
+        if m.checked:
+            if m.name:
+                return True, m
+            return v["strangers"] == "guest", Match("a guest", "guest", m.score)
+        # Too short to check: carry on with whoever this conversation is with.
+        if current is not None:
+            return True, current
+        return v["strangers"] == "guest", Match("a guest", "guest", 0.0)
 
     while True:
-        console.print(f"\n[dim]Listening for 'Hey {name}'… (Ctrl+C to quit)[/]")
+        hint = f"'Hey {name}'" + (" or a double clap" if voice.clap else "")
+        console.print(f"\n[dim]Listening for {hint}… (Ctrl+C to quit)[/]")
         try:
             pending = voice.wait_for_wake()  # a request said in the same breath as the name, or ''
         except KeyboardInterrupt:
             break
         follow_up = False
-        if len(pending.split()) < 2:  # just "Hey JARVIS": greet, then listen for the request
+        current: Match | None = None
+        wake_audio = voice.wake_audio
+
+        # Check the voice that woke us before greeting it (a clap has no voice; that's checked on the request).
+        m = voice.identify(wake_audio) if wake_audio is not None and len(pending.split()) < 2 else None
+        if m is not None and m.checked:
+            _show_match(console, m)
+            ok, current = allowed(m, None)
+            if not ok:
+                console.print("[red]  ✗ Not an approved voice; ignoring.[/]")
+                voice.say(stranger_line)
+                continue
+
+        if len(pending.split()) < 2:  # just "Hey JARVIS" or a clap: greet, then listen for the request
             sounds.play(sounds.WAKE)
             voice.acknowledge()
 
         while True:  # one conversation: the first request, then follow-ups without the wake word
             try:
                 if len(pending.split()) >= 2:
-                    text = pending
+                    text, audio = pending, wake_audio
                 else:
                     console.print("[dim cyan]  ● listening…[/]")
-                    text = voice.hear(cfg.voice["follow_up_seconds"] if follow_up else 7)
+                    text = voice.hear(v["follow_up_seconds"] if follow_up else 7)
+                    audio = voice.last_audio
                 pending = ""
             except KeyboardInterrupt:
                 break
@@ -271,9 +350,24 @@ def run_voice(cfg: Config, console: Console, voice: Voice, ask: Callable[[str], 
                 sounds.play(sounds.SLEEP)
                 break
             console.print(f"\n[bold green]You ›[/] {text}")
+
+            m = voice.identify(audio)
+            _show_match(console, m)
+            ok, current = allowed(m, current)
+            if not ok:
+                console.print("[red]  ✗ Not an approved voice; ignoring.[/]")
+                voice.say(stranger_line)
+                break
+            gate.role = current.role if current else "owner"
+            gate.speaker = current.name if current else ""
+
             if DISMISS.match(text):
                 voice.say(f"Very good, {title}.")
                 break
+
+            # Tell the brain when someone other than the owner is speaking.
+            if current and current.role != "owner":
+                text = f"[Voice ID: this is {current.name}, a {current.role} user, not the owner.] {text}"
 
             sounds.play(sounds.DONE, wait=False)
             started = time.monotonic()
@@ -290,6 +384,7 @@ def run_voice(cfg: Config, console: Console, voice: Voice, ask: Callable[[str], 
             console.print(f"[dim]  ⏱ {time.monotonic() - started:.1f}s[/]")
             follow_up = True
 
+    gate.role, gate.speaker = "owner", ""
     voice.speaker.stop()
     voice.say(f"Goodbye, {title}.")
     voice.mic.close()

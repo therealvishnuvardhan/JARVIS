@@ -49,6 +49,11 @@ VOICE_DEFAULTS: dict[str, Any] = {
     "follow_up_seconds": 6,          # keep listening this long after a reply, without the wake word
     "tts_voice": "en-GB-RyanNeural",
     "tts_rate": "+5%",
+    "clap_wake": True,               # a double clap wakes JARVIS too
+    "clap_sensitivity": 1.0,         # higher = quieter claps count (and more false wakes)
+    "voice_id": True,                # only obey enrolled voices (once at least one is enrolled)
+    "voice_id_threshold": 0.55,      # 0-1 voice match needed; --mic-test shows your scores
+    "strangers": "ignore",           # ignore | guest (unknown voices may use safe actions only)
 }
 
 

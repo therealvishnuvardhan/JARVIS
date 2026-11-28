@@ -24,6 +24,9 @@ class PermissionGate:
     def __init__(self, confirm: ConfirmFn, ask_pin: PinFn):
         self._confirm = confirm
         self._ask_pin = ask_pin
+        # Who is asking (from voice ID): owner | trusted | guest. Typing at the keyboard counts as owner.
+        self.role = "owner"
+        self.speaker = ""
 
     def check(self, t: Tool, args: dict[str, Any]) -> tuple[bool, str]:
         """Return (allowed, reason)."""
@@ -33,6 +36,11 @@ class PermissionGate:
             return True, "safe"
         if tier is Tier.BLOCKED:
             return False, "This action is blocked by JARVIS's safety rules."
+        who = self.speaker or "This person"
+        if self.role == "guest":
+            return False, f"{who} is a guest and may only use safe actions. Only the owner can approve this."
+        if tier is Tier.VERIFY and self.role != "owner":
+            return False, f"Only the owner can approve this action; {who} is a trusted user, not the owner."
         if not self._confirm(action):
             return False, "The user declined this action."
         if tier is Tier.VERIFY:

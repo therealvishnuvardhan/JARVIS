@@ -2,7 +2,8 @@
 
 A personal AI assistant for Windows, powered by Claude. See `JARVIS_Master_Plan.pdf` for the full plan.
 
-**Current stage: Phase 2.** Talk to JARVIS ("Hey JARVIS…") or type to it. It replies and acts on the PC.
+**Current stage: Phase 3.** Talk to JARVIS ("Hey JARVIS…" or a double clap) or type to it. It knows your
+voice and only obeys you and people you approve.
 
 ## Setup
 
@@ -41,6 +42,31 @@ short bursts of speech (works with any accent, all on the laptop). You can also 
 
 **Not waking up?** Run `.venv\Scripts\python -m jarvis --mic-test`. It shows a live mic level, the wake
 score and what Whisper heard, and suggests a `mic_gain` if your mic is quiet.
+
+A **double clap** (two claps within about a second) also wakes JARVIS. Tune it with `clap_sensitivity`.
+
+## Voice ID: only your voice
+
+```powershell
+.venv\Scripts\python -m jarvis --enroll Vishnu                 # the first voice enrolled is the owner
+.venv\Scripts\python -m jarvis --enroll Ravi --role guest       # someone else you allow
+.venv\Scripts\python -m jarvis --voices                         # list
+.venv\Scripts\python -m jarvis --forget Ravi                    # remove
+```
+
+Enrolling takes about a minute: read five sentences aloud. JARVIS stores a voiceprint (in `data/voices/`, never
+uploaded) and checks every spoken request against it. Unknown voices are ignored (`strangers: ignore`) or limited
+to safe actions (`strangers: guest`).
+
+| Role | Can do |
+|---|---|
+| owner | everything (PIN actions too) |
+| trusted | everything except PIN-protected actions |
+| guest | safe actions only: no closing apps, power, sending... |
+
+Very short phrases (under a second, like "yes") can't be checked on their own, so they count as whoever the
+conversation is with. If JARVIS sometimes doesn't recognise you, lower `voice_id_threshold` a little; the match
+score is shown after each request (`🔊 Vishnu (owner) · match 0.78`). Until someone is enrolled, JARVIS obeys anyone.
 
 Actions that need permission are asked out loud: answer "yes" or "no". Ctrl+C stops JARVIS mid-sentence;
 press it again while it's waiting to quit. Tune the wake sensitivity, voice and timings under `voice:` in
@@ -99,6 +125,9 @@ jarvis/
     stt.py              Whisper speech to text (GPU)
     tts.py              JARVIS's voice, streamed sentence by sentence
     sounds.py           chimes
+    clap.py             double-clap detection
+    voiceid.py          voiceprints, roles (owner / trusted / guest)
+    enroll.py           --enroll / --voices / --forget
   tools/
     registry.py         @tool decorator: builds the schema from type hints + docstring
     system.py           time, status, volume, brightness, lock, power

@@ -30,6 +30,11 @@ voice:                     # used with: python -m jarvis --voice
   follow_up_seconds: 6     # after a reply, keep listening this long without the wake word
   tts_voice: en-GB-RyanNeural  # try en-GB-ThomasNeural, en-IN-PrabhatNeural, en-US-GuyNeural
   tts_rate: "+5%"
+  clap_wake: true          # a double clap wakes JARVIS too
+  clap_sensitivity: 1.0    # raise (1.5) if claps are missed, lower (0.7) if it wakes on other noises
+  voice_id: true           # only obey enrolled voices:  python -m jarvis --enroll YourName
+  voice_id_threshold: 0.55 # voice match needed (0-1); --mic-test shows your scores
+  strangers: ignore        # ignore | guest (unknown voices may use safe actions only)
 
 billing:
   credit_usd: 5.00         # API credit you bought; the cost meter shows roughly what's left (0 = hide)

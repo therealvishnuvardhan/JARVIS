@@ -20,5 +20,8 @@ nvidia-cudnn-cu12>=9,<10
 edge-tts>=7.0            # JARVIS's voice
 miniaudio>=1.60          # decodes the voice audio
 
+# Phase 3: voice ID (WeSpeaker voiceprints; the model downloads to data/models on first use)
+sherpa-onnx>=1.10
+
 # dev
 pytest>=8.0

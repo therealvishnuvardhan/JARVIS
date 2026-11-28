@@ -139,7 +139,11 @@ def _after_request(cfg: Config, agent: Agent, ledger: CostLedger) -> None:
 def run() -> None:
     parser = argparse.ArgumentParser(prog="jarvis", description="J.A.R.V.I.S. personal assistant")
     parser.add_argument("--voice", action="store_true", help="talk to JARVIS: say 'Hey JARVIS' to wake it")
-    parser.add_argument("--mic-test", action="store_true", help="check the microphone level and wake word")
+    parser.add_argument("--mic-test", action="store_true", help="check the microphone, wake word, clap and voice ID")
+    parser.add_argument("--enroll", metavar="NAME", help="teach JARVIS a voice (the first one enrolled is the owner)")
+    parser.add_argument("--role", choices=["owner", "trusted", "guest"], help="role for --enroll (default: trusted)")
+    parser.add_argument("--voices", action="store_true", help="list enrolled voices")
+    parser.add_argument("--forget", metavar="NAME", help="remove an enrolled voice")
     parser.add_argument("--set-pin", action="store_true", help="set the PIN used for high-risk actions")
     args = parser.parse_args()
 
@@ -151,6 +155,16 @@ def run() -> None:
 
     if args.set_pin:
         _set_pin_flow()
+        return
+
+    if args.enroll or args.voices or args.forget:
+        from jarvis.voice import enroll
+        if args.enroll:
+            enroll.enroll(cfg, console, args.enroll.strip(), args.role)
+        elif args.forget:
+            enroll.forget(console, args.forget.strip())
+        else:
+            enroll.list_voices(console)
         return
 
     if args.mic_test:
@@ -217,7 +231,7 @@ def run() -> None:
             state["streaming"] = False
             return _ask_safely(agent, text)
 
-        run_voice(cfg, console, voice, ask, lambda: _after_request(cfg, agent, ledger))
+        run_voice(cfg, console, voice, gate, ask, lambda: _after_request(cfg, agent, ledger))
         return
     console.print(f"[bold cyan]{cfg.assistant_name}[/] Systems online. How can I help, {cfg.user_title}?")
 
