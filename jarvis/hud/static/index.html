@@ -1,0 +1,381 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>J.A.R.V.I.S. HUD</title>
+<style>
+  :root {
+    --fg: #7fe9ff; --hi: #c9f6ff; --dim: #2d7f99; --line: rgba(80, 210, 255, .28); --glow: rgba(60, 200, 255, .55);
+    --bg0: #01060d; --bg1: #031524; --warn: #ffb547; --bad: #ff4d5e; --ok: #5dffb0;
+    --font: "Bahnschrift", "Segoe UI", system-ui, sans-serif; --mono: "Cascadia Mono", "Consolas", monospace;
+  }
+  body[data-theme="hologram"] {
+    --fg: #ffc46b; --hi: #fff0d1; --dim: #9a6a24; --line: rgba(255, 180, 80, .26); --glow: rgba(255, 170, 60, .55);
+    --bg0: #070401; --bg1: #1a0e02;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; overflow: hidden; }
+  body {
+    background: radial-gradient(ellipse at center, var(--bg1) 0%, var(--bg0) 70%);
+    color: var(--fg); font-family: var(--font); letter-spacing: .04em; user-select: none; cursor: default;
+  }
+  #bg, #core { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #core { cursor: pointer; }
+  .hud { position: absolute; inset: 0; display: grid; pointer-events: none;
+         grid-template: "head head head" 86px "left mid right" 1fr "foot foot foot" 170px / 330px 1fr 360px; gap: 0 18px; padding: 18px 26px; }
+  .hud > * { pointer-events: auto; }
+  header { grid-area: head; display: flex; align-items: flex-start; justify-content: space-between; }
+  .brand b { font-size: 26px; letter-spacing: .38em; color: var(--hi); text-shadow: 0 0 12px var(--glow); }
+  .brand small { display: block; font-size: 11px; letter-spacing: .3em; color: var(--dim); margin-top: 4px; }
+  .clock { text-align: center; }
+  .clock .t { font-size: 44px; font-weight: 300; color: var(--hi); text-shadow: 0 0 16px var(--glow); line-height: 1; }
+  .clock .d { font-size: 12px; letter-spacing: .35em; color: var(--dim); margin-top: 6px; text-transform: uppercase; }
+  .chips { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; max-width: 420px; }
+  .chip { border: 1px solid var(--line); padding: 5px 10px; font-size: 11px; letter-spacing: .18em; text-transform: uppercase;
+          background: rgba(0,0,0,.25); clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px); }
+  .chip em { font-style: normal; color: var(--hi); }
+
+  .panel { position: relative; border: 1px solid var(--line); background: linear-gradient(180deg, rgba(0,0,0,.35), rgba(0,0,0,.15));
+           padding: 14px 16px; margin-bottom: 14px;
+           clip-path: polygon(14px 0, 100% 0, 100% calc(100% - 14px), calc(100% - 14px) 100%, 0 100%, 0 14px); }
+  .panel h3 { font-size: 11px; font-weight: 600; letter-spacing: .4em; color: var(--dim); margin-bottom: 12px; display: flex; justify-content: space-between; }
+  .panel h3::after { content: ""; flex: 1; height: 1px; background: var(--line); margin: 6px 0 0 12px; }
+  aside.left { grid-area: left; overflow: hidden; }
+  aside.right { grid-area: right; display: flex; flex-direction: column; overflow: hidden; }
+  .stat { margin-bottom: 11px; }
+  .stat .row { display: flex; justify-content: space-between; font-size: 12px; letter-spacing: .15em; margin-bottom: 4px; }
+  .stat .row span:last-child { color: var(--hi); font-family: var(--mono); letter-spacing: 0; }
+  .bar { height: 5px; background: rgba(255,255,255,.06); position: relative; overflow: hidden; }
+  .bar i { position: absolute; inset: 0 auto 0 0; width: 0; background: linear-gradient(90deg, var(--dim), var(--fg));
+           box-shadow: 0 0 10px var(--glow); transition: width .8s ease; }
+  .bar.hot i { background: linear-gradient(90deg, #a33, var(--bad)); }
+  .mini { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; font-size: 11px; letter-spacing: .12em; color: var(--dim); }
+  .mini b { display: block; font-family: var(--mono); font-weight: 400; font-size: 15px; color: var(--hi); letter-spacing: 0; }
+
+  .log { flex: 1; overflow: hidden; display: flex; flex-direction: column-reverse; gap: 6px; }
+  .log div { font-size: 12px; line-height: 1.35; padding: 6px 8px 6px 10px; border-left: 2px solid var(--dim); background: rgba(0,0,0,.25);
+             font-family: var(--mono); letter-spacing: 0; animation: slide .35s ease; word-break: break-word; }
+  .log div.ok { border-color: var(--ok); } .log div.bad { border-color: var(--bad); color: #ffb3ba; }
+  .log div.esc { border-color: #c77dff; color: #e4c8ff; } .log div.alert { border-color: var(--warn); color: var(--warn); }
+  .log div small { display: block; color: var(--dim); font-size: 10px; }
+  @keyframes slide { from { opacity: 0; transform: translateX(20px); } }
+
+  main { grid-area: mid; position: relative; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; pointer-events: none; }
+  .status { font-size: 15px; letter-spacing: .6em; color: var(--hi); text-shadow: 0 0 10px var(--glow); margin-bottom: 4px; }
+  .sub { font-size: 11px; letter-spacing: .3em; color: var(--dim); min-height: 14px; }
+
+  footer { grid-area: foot; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; padding-bottom: 6px; }
+  .you { font-size: 15px; color: var(--dim); letter-spacing: .06em; min-height: 22px; max-width: 1100px; text-align: center; }
+  .you b { color: var(--fg); font-weight: 600; letter-spacing: .25em; margin-right: 8px; }
+  .reply { font-size: 21px; color: var(--hi); max-width: 1100px; text-align: center; line-height: 1.4; margin-top: 8px; min-height: 30px;
+           text-shadow: 0 0 14px var(--glow); max-height: 118px; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; }
+
+  #alert { position: absolute; top: 108px; left: 50%; transform: translate(-50%, -30px); opacity: 0; transition: all .4s ease; pointer-events: none;
+           border: 1px solid var(--bad); background: rgba(60, 0, 8, .82); color: #ffd0d5; padding: 14px 28px; min-width: 520px; text-align: center;
+           box-shadow: 0 0 40px rgba(255, 50, 70, .45); clip-path: polygon(16px 0, 100% 0, 100% calc(100% - 16px), calc(100% - 16px) 100%, 0 100%, 0 16px); }
+  #alert.on { opacity: 1; transform: translate(-50%, 0); }
+  #alert b { display: block; letter-spacing: .45em; color: var(--bad); font-size: 13px; margin-bottom: 6px; }
+  body.alerting { animation: redpulse 1.2s ease-in-out 3; }
+  @keyframes redpulse { 50% { box-shadow: inset 0 0 160px rgba(255, 40, 60, .35); } }
+
+  #boot { position: absolute; inset: 0; background: var(--bg0); display: flex; align-items: center; justify-content: center; flex-direction: column;
+          z-index: 10; transition: opacity .8s ease; font-family: var(--mono); }
+  #boot.done { opacity: 0; pointer-events: none; }
+  #boot h1 { font-family: var(--font); font-weight: 300; font-size: 54px; letter-spacing: .55em; color: var(--hi); text-shadow: 0 0 24px var(--glow); margin-bottom: 26px; }
+  #boot pre { color: var(--dim); font-size: 13px; min-height: 190px; width: 560px; line-height: 1.6; }
+  #boot pre i { color: var(--ok); font-style: normal; }
+  .scan { position: absolute; inset: 0; pointer-events: none; z-index: 5;
+          background: repeating-linear-gradient(0deg, rgba(255,255,255,.018) 0 1px, transparent 1px 3px); }
+  .corner { position: absolute; width: 60px; height: 60px; border: 2px solid var(--line); pointer-events: none; }
+  .corner.tl { top: 8px; left: 8px; border-right: 0; border-bottom: 0; } .corner.tr { top: 8px; right: 8px; border-left: 0; border-bottom: 0; }
+  .corner.bl { bottom: 8px; left: 8px; border-right: 0; border-top: 0; } .corner.br { bottom: 8px; right: 8px; border-left: 0; border-top: 0; }
+  .keys { position: absolute; bottom: 10px; right: 80px; font-size: 10px; letter-spacing: .2em; color: var(--dim); opacity: .6; }
+  .offline .status { color: var(--bad); }
+</style>
+</head>
+<body data-theme="reactor" data-state="standby">
+<canvas id="bg"></canvas>
+<canvas id="core" title="Click to activate"></canvas>
+<div class="scan"></div>
+<div class="corner tl"></div><div class="corner tr"></div><div class="corner bl"></div><div class="corner br"></div>
+
+<div class="hud">
+  <header>
+    <div class="brand"><b>J.A.R.V.I.S.</b><small>PERSONAL AI CORE // MK-I</small></div>
+    <div class="clock"><div class="t" id="time">--:--</div><div class="d" id="date"></div></div>
+    <div class="chips">
+      <div class="chip">BRAIN <em id="brain">—</em></div>
+      <div class="chip">SESSION <em id="cost">$0.00</em></div>
+      <div class="chip">CREDIT <em id="credit">—</em></div>
+      <div class="chip">VOICE <em id="voiceid">—</em></div>
+    </div>
+  </header>
+
+  <aside class="left">
+    <div class="panel">
+      <h3>SYSTEM</h3>
+      <div class="stat"><div class="row"><span>CPU</span><span id="cpu">--</span></div><div class="bar"><i id="cpub"></i></div></div>
+      <div class="stat"><div class="row"><span>GPU <small id="gpun"></small></span><span id="gpu">--</span></div><div class="bar"><i id="gpub"></i></div></div>
+      <div class="stat"><div class="row"><span>MEMORY</span><span id="ram">--</span></div><div class="bar"><i id="ramb"></i></div></div>
+      <div class="stat"><div class="row"><span>POWER</span><span id="bat">--</span></div><div class="bar"><i id="batb"></i></div></div>
+      <div id="disks"></div>
+    </div>
+    <div class="panel">
+      <h3>NETWORK</h3>
+      <div class="mini">
+        <div>DOWN<b id="down">--</b></div><div>UP<b id="up">--</b></div>
+        <div>UPTIME<b id="uptime">--</b></div><div>PROCESSES<b id="procs">--</b></div>
+      </div>
+    </div>
+  </aside>
+
+  <main><div class="status" id="status">STANDBY</div><div class="sub" id="sub">SAY "HEY JARVIS"</div></main>
+
+  <aside class="right">
+    <div class="panel" style="flex:1; display:flex; flex-direction:column; margin-bottom:0">
+      <h3>ACTIVITY</h3>
+      <div class="log" id="log"></div>
+    </div>
+  </aside>
+
+  <footer>
+    <div class="you" id="you"></div>
+    <div class="reply" id="reply"></div>
+  </footer>
+</div>
+
+<div id="alert"><b>ALERT</b><span id="alerttext"></span></div>
+<div class="keys">T THEME · CLICK CORE TO WAKE · F11 FULLSCREEN</div>
+
+<div id="boot"><h1>J.A.R.V.I.S.</h1><pre id="bootlog"></pre></div>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const S = { state: "standby", level: 0, target: 0, theme: "reactor", speakT: 0, connected: false, flash: 0 };
+const STATES = {
+  standby:   ["STANDBY", 'SAY "HEY JARVIS" OR CLAP TWICE'],
+  listening: ["LISTENING", "GO AHEAD"],
+  thinking:  ["PROCESSING", ""],
+  speaking:  ["RESPONDING", ""],
+  offline:   ["OFFLINE", "RECONNECTING TO CORE…"],
+};
+
+// ------------------------------------------------------------------ boot sequence
+function boot(fast) {
+  const el = $("boot"), log = $("bootlog");
+  const lines = ["INITIALISING NEURAL CORE", "LOADING VOICE PRINT DATABASE", "CALIBRATING AUDIO SENSORS",
+                 "CONNECTING TO CLAUDE UPLINK", "SYSTEM DIAGNOSTICS", "ALL SYSTEMS ONLINE"];
+  el.classList.remove("done"); log.innerHTML = "";
+  let i = 0;
+  const step = () => {
+    if (i < lines.length) {
+      log.innerHTML += `&gt; ${lines[i].padEnd(44, ".")} <i>OK</i>\n`;
+      i++; setTimeout(step, fast ? 70 : 230);
+    } else setTimeout(() => el.classList.add("done"), fast ? 150 : 500);
+  };
+  step();
+}
+
+// ------------------------------------------------------------------ helpers
+const pct = v => (v == null ? "--" : Math.round(v) + "%");
+function setBar(id, v, hot = 85) { const b = $(id); if (!b) return; b.style.width = Math.max(0, Math.min(100, v || 0)) + "%";
+  b.parentElement.classList.toggle("hot", v >= hot); }
+function rate(b) { if (b < 1024) return b.toFixed(0) + " B/s"; if (b < 1048576) return (b / 1024).toFixed(0) + " KB/s"; return (b / 1048576).toFixed(1) + " MB/s"; }
+function dur(s) { const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60); return (d ? d + "d " : "") + h + "h " + m + "m"; }
+function addLog(html, cls = "") { const d = document.createElement("div"); d.className = cls; d.innerHTML = html;
+  const log = $("log"); log.prepend(d); while (log.children.length > 40) log.lastChild.remove(); return d; }
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const clock = () => { const n = new Date(); $("time").textContent = n.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  $("date").textContent = n.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long", year: "numeric" }); };
+setInterval(clock, 1000); clock();
+
+function setState(s) {
+  S.state = s; document.body.dataset.state = s;
+  const [a, b] = STATES[s] || [s.toUpperCase(), ""];
+  $("status").textContent = a; $("sub").textContent = b;
+  if (s === "listening") S.flash = 1;
+}
+function setTheme(t) { S.theme = t; document.body.dataset.theme = t; }
+
+// ------------------------------------------------------------------ events from the core
+const pending = {};
+function handle(ev) {
+  switch (ev.type) {
+    case "hello": setTheme(ev.theme || "reactor"); break;
+    case "state": setState(ev.value); break;
+    case "wake": S.flash = 1.4; if (ev.boot) boot(true); break;
+    case "level": S.target = Math.min(1, ev.value * 3); break;
+    case "user":
+      $("you").innerHTML = `<b>${esc(ev.who || "YOU")} ›</b>${esc(ev.text)}`; $("reply").textContent = ""; break;
+    case "reply_start": $("reply").textContent = ""; break;
+    case "reply": $("reply").textContent += ev.text; S.speakT = performance.now(); break;
+    case "tool": {
+      const args = Object.entries(ev.args || {}).map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(", ");
+      pending[ev.name] = addLog(`⚙ ${esc(ev.name)}<small>${esc(args).slice(0, 160)}</small>`); break; }
+    case "tool_end": {
+      const d = pending[ev.name]; if (d) { d.classList.add(ev.ok ? "ok" : "bad"); if (!ev.ok) d.innerHTML += `<small>${esc(ev.result).slice(0, 160)}</small>`; }
+      delete pending[ev.name]; break; }
+    case "escalate": addLog(`↗ HANDED TO ${esc(ev.model)}<small>${esc(ev.reason || "")}</small>`, "esc"); $("brain").textContent = ev.model; break;
+    case "brain": $("brain").textContent = ev.model; break;
+    case "notice": addLog(esc(ev.text), "alert"); break;
+    case "meter": $("cost").textContent = ev.session; $("credit").textContent = ev.left || "—";
+      addLog(`⚡ ${esc(ev.route)} · ${esc(ev.tokens)} · ${esc(ev.cost)}`); break;
+    case "voice_id": $("voiceid").textContent = ev.name ? `${ev.name} · ${(ev.score * 100).toFixed(0)}%` : "UNKNOWN"; break;
+    case "alert": showAlert(ev.title || "ALERT", ev.text || ""); addLog(`⚠ ${esc(ev.title)}<small>${esc(ev.text)}</small>`, "alert"); break;
+    case "stats": stats(ev); break;
+  }
+}
+function showAlert(title, text) {
+  $("alert").querySelector("b").textContent = title.toUpperCase(); $("alerttext").textContent = text;
+  $("alert").classList.add("on"); document.body.classList.add("alerting");
+  clearTimeout(showAlert.t); showAlert.t = setTimeout(() => { $("alert").classList.remove("on"); document.body.classList.remove("alerting"); }, 12000);
+}
+function stats(s) {
+  $("cpu").textContent = pct(s.cpu); setBar("cpub", s.cpu);
+  $("ram").textContent = `${pct(s.ram)} · ${s.ram_used_gb} GB`; setBar("ramb", s.ram);
+  if (s.gpu && s.gpu.util != null) { $("gpu").textContent = `${pct(s.gpu.util)} · ${s.gpu.temp}°C`; $("gpun").textContent = s.gpu.name; setBar("gpub", s.gpu.util); }
+  if (s.battery) { $("bat").textContent = `${s.battery.pct}% ${s.battery.plugged ? "⚡" : ""}`; setBar("batb", s.battery.pct, 101); }
+  $("disks").innerHTML = (s.disks || []).map(d => `<div class="stat"><div class="row"><span>DRIVE ${esc(d.name)}</span><span>${d.free_gb} GB FREE</span></div>
+    <div class="bar${d.pct >= 90 ? " hot" : ""}"><i style="width:${d.pct}%"></i></div></div>`).join("");
+  $("down").textContent = rate(s.net_down); $("up").textContent = rate(s.net_up);
+  $("uptime").textContent = dur(s.uptime); $("procs").textContent = s.procs;
+}
+
+// ------------------------------------------------------------------ connection
+let ws;
+function connect() {
+  ws = new WebSocket(`ws://${location.host}/ws`);
+  ws.onopen = () => { S.connected = true; document.body.classList.remove("offline"); };
+  ws.onmessage = m => handle(JSON.parse(m.data));
+  ws.onclose = () => { S.connected = false; document.body.classList.add("offline"); setState("offline"); setTimeout(connect, 1500); };
+}
+const send = o => ws && ws.readyState === 1 && ws.send(JSON.stringify(o));
+const CORE_Y = .41, CORE_R = .19;  // core centre (fraction of height) and radius (fraction of the short side)
+$("core").addEventListener("click", e => { const r = Math.hypot(e.clientX - innerWidth / 2, e.clientY - innerHeight * CORE_Y);
+  if (r < Math.min(innerWidth, innerHeight) * CORE_R * 1.3) send({ cmd: "activate" }); });
+addEventListener("keydown", e => { if (e.key === "t" || e.key === "T") { const t = S.theme === "reactor" ? "hologram" : "reactor"; setTheme(t); send({ cmd: "theme", value: t }); } });
+
+// ------------------------------------------------------------------ drawing
+const bg = $("bg"), bctx = bg.getContext("2d"), cv = $("core"), ctx = cv.getContext("2d");
+let W, H, DPR;
+const dust = Array.from({ length: 140 }, () => ({ x: Math.random(), y: Math.random(), z: Math.random(), v: .2 + Math.random() }));
+function resize() { DPR = devicePixelRatio || 1; W = innerWidth; H = innerHeight;
+  for (const c of [bg, cv]) { c.width = W * DPR; c.height = H * DPR; c.getContext("2d").setTransform(DPR, 0, 0, DPR, 0, 0); } }
+addEventListener("resize", resize); resize();
+
+// points on a sphere (for the hologram globe)
+const NPTS = 1100;
+const SPH = Array.from({ length: NPTS }, (_, i) => { const y = 1 - (i / (NPTS - 1)) * 2, r = Math.sqrt(1 - y * y), t = i * 2.39996;
+  return [Math.cos(t) * r, y, Math.sin(t) * r]; });
+const css = n => getComputedStyle(document.body).getPropertyValue(n).trim();
+
+let last = performance.now(), rot = 0, spin = 0;
+function frame(now) {
+  const dt = Math.min(.05, (now - last) / 1000); last = now;
+  const st = S.state;
+  // speaking has no mic level: animate a voice-like wobble while reply text is arriving
+  if (st === "speaking") S.target = .35 + .35 * Math.abs(Math.sin(now / 90)) * Math.random();
+  else if (st !== "listening") S.target *= .9;
+  S.level += (S.target - S.level) * .25; S.flash = Math.max(0, S.flash - dt * 1.2);
+  const speed = { standby: .15, listening: .5, thinking: 2.6, speaking: .8, offline: .05 }[st] ?? .2;
+  spin += (speed - spin) * .05; rot += spin * dt;
+
+  const fg = css("--fg"), hi = css("--hi"), glow = css("--glow"), line = css("--line");
+  drawBg(dt, line);
+  ctx.clearRect(0, 0, W, H);
+  const cx = W / 2, cy = H * CORE_Y, R = Math.min(W, H) * CORE_R;
+  const alpha = st === "offline" ? .35 : st === "standby" ? .7 : 1;
+  ctx.globalAlpha = alpha;
+  if (S.theme === "hologram") drawGlobe(cx, cy, R, fg, hi, glow, now); else drawReactor(cx, cy, R, fg, hi, glow, now);
+  ctx.globalAlpha = 1;
+  requestAnimationFrame(frame);
+}
+
+function drawBg(dt, line) {
+  bctx.clearRect(0, 0, W, H);
+  bctx.strokeStyle = line; bctx.globalAlpha = .25; bctx.lineWidth = 1;
+  const g = 46; bctx.beginPath();
+  for (let x = (W / 2) % g; x < W; x += g) { bctx.moveTo(x, 0); bctx.lineTo(x, H); }
+  for (let y = (H / 2) % g; y < H; y += g) { bctx.moveTo(0, y); bctx.lineTo(W, y); }
+  bctx.stroke(); bctx.globalAlpha = 1;
+  bctx.fillStyle = line;
+  for (const p of dust) { p.y -= p.v * dt * .02; if (p.y < 0) { p.y = 1; p.x = Math.random(); }
+    bctx.globalAlpha = .3 + p.z * .5; bctx.fillRect(p.x * W, p.y * H, 1 + p.z * 1.5, 1 + p.z * 1.5); }
+  bctx.globalAlpha = 1;
+}
+
+function arc(cx, cy, r, a0, a1, w, color, blur = 0) {
+  ctx.beginPath(); ctx.arc(cx, cy, r, a0, a1); ctx.lineWidth = w; ctx.strokeStyle = color; ctx.shadowBlur = blur; ctx.shadowColor = color; ctx.stroke(); ctx.shadowBlur = 0;
+}
+
+function drawReactor(cx, cy, R, fg, hi, glow, now) {
+  const L = S.level, F = S.flash;
+  // outer tick ring
+  ctx.save(); ctx.translate(cx, cy); ctx.rotate(rot * .25);
+  ctx.strokeStyle = fg; ctx.globalAlpha *= .55;
+  for (let i = 0; i < 120; i++) { const a = i / 120 * Math.PI * 2, long = i % 10 === 0, r1 = R * 1.32, r2 = r1 + (long ? 14 : 6);
+    ctx.beginPath(); ctx.moveTo(Math.cos(a) * r1, Math.sin(a) * r1); ctx.lineTo(Math.cos(a) * r2, Math.sin(a) * r2); ctx.lineWidth = long ? 2 : 1; ctx.stroke(); }
+  ctx.restore(); ctx.globalAlpha = S.state === "standby" ? .7 : 1;
+  // segmented rings, counter-rotating
+  const rings = [[1.18, 6, 10, -1, .7], [1.03, 3, 24, 1.6, .9], [.9, 12, 3, -2.4, .55]];
+  for (const [rf, w, n, dir, al] of rings) {
+    for (let i = 0; i < n; i++) { const span = Math.PI * 2 / n, a = i * span + rot * dir * .6;
+      arc(cx, cy, R * rf, a, a + span * .72, w, fg, 8); }
+  }
+  // audio waveform ring
+  ctx.save(); ctx.translate(cx, cy); ctx.strokeStyle = hi; ctx.lineWidth = 2; ctx.shadowBlur = 12; ctx.shadowColor = glow;
+  const n = 90; ctx.beginPath();
+  for (let i = 0; i <= n; i++) { const a = i / n * Math.PI * 2, wob = Math.sin(a * 7 + now / 160) * Math.sin(a * 3 - now / 260);
+    const r = R * .74 + wob * R * .09 * (L + .08) + (Math.random() - .5) * L * 8; const x = Math.cos(a) * r, y = Math.sin(a) * r;
+    i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
+  ctx.stroke(); ctx.restore();
+  // inner triangle frame + core
+  ctx.save(); ctx.translate(cx, cy); ctx.rotate(-rot * .4);
+  ctx.strokeStyle = fg; ctx.lineWidth = 3; ctx.shadowBlur = 14; ctx.shadowColor = glow; ctx.beginPath();
+  for (let i = 0; i <= 3; i++) { const a = i / 3 * Math.PI * 2 - Math.PI / 2; const x = Math.cos(a) * R * .55, y = Math.sin(a) * R * .55; i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
+  ctx.stroke();
+  for (let i = 0; i < 10; i++) { const a = i / 10 * Math.PI * 2; ctx.beginPath(); ctx.moveTo(Math.cos(a) * R * .3, Math.sin(a) * R * .3);
+    ctx.lineTo(Math.cos(a) * R * .46, Math.sin(a) * R * .46); ctx.lineWidth = 7; ctx.globalAlpha = .55; ctx.stroke(); }
+  ctx.restore();
+  const cr = R * (.22 + L * .1 + F * .08);
+  const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, cr * 2.4);
+  g.addColorStop(0, "#ffffff"); g.addColorStop(.18, hi); g.addColorStop(.45, glow); g.addColorStop(1, "rgba(0,0,0,0)");
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, cr * 2.4, 0, Math.PI * 2); ctx.fill();
+  if (F > 0) arc(cx, cy, R * (1.4 + (1.4 - F) * .6), 0, Math.PI * 2, 2, hi, 20);
+}
+
+function drawGlobe(cx, cy, R, fg, hi, glow, now) {
+  const L = S.level, F = S.flash, r = R * (1 + L * .06 + F * .05), tilt = .38;
+  const ca = Math.cos(rot * .5), sa = Math.sin(rot * .5), ct = Math.cos(tilt), stl = Math.sin(tilt);
+  // glow behind
+  const g = ctx.createRadialGradient(cx, cy, r * .2, cx, cy, r * 1.5);
+  g.addColorStop(0, glow); g.addColorStop(1, "rgba(0,0,0,0)"); ctx.globalAlpha *= .35; ctx.fillStyle = g;
+  ctx.beginPath(); ctx.arc(cx, cy, r * 1.5, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = S.state === "standby" ? .7 : 1;
+  // dots
+  for (const [x0, y0, z0] of SPH) {
+    let x = x0 * ca - z0 * sa, z = x0 * sa + z0 * ca, y = y0 * ct - z * stl; z = y0 * stl + z * ct;
+    const pulse = 1 + L * .12 * Math.sin(y0 * 9 + now / 120);
+    const px = cx + x * r * pulse, py = cy + y * r * pulse, d = (z + 1) / 2;
+    ctx.globalAlpha = (.12 + d * .85) * (S.state === "standby" ? .7 : 1); ctx.fillStyle = d > .75 ? hi : fg;
+    const s = .7 + d * 1.9; ctx.fillRect(px - s / 2, py - s / 2, s, s);
+  }
+  ctx.globalAlpha = 1;
+  // orbit rings
+  for (const [k, sp, w] of [[1.28, 1, 1.5], [1.42, -.6, 1], [1.12, 1.8, 2.5]]) {
+    ctx.save(); ctx.translate(cx, cy); ctx.scale(1, .32); ctx.rotate(rot * sp);
+    arc(0, 0, r * k, 0, Math.PI * 1.55, w, fg, 10); ctx.restore();
+  }
+  // equator scan line
+  const sy = cy + Math.sin(now / 900) * r * .9;
+  ctx.globalAlpha = .45; ctx.fillStyle = hi; ctx.fillRect(cx - Math.sqrt(Math.max(0, r * r - (sy - cy) ** 2)), sy, 2 * Math.sqrt(Math.max(0, r * r - (sy - cy) ** 2)), 1.5);
+  ctx.globalAlpha = 1;
+  if (F > 0) arc(cx, cy, r * (1.5 + (1.4 - F) * .5), 0, Math.PI * 2, 2, hi, 20);
+}
+
+if (location.search.includes("noboot")) $("boot").classList.add("done"); else boot(false);
+connect(); requestAnimationFrame(frame);
+</script>
+</body>
+</html>

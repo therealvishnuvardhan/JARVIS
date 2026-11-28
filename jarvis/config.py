@@ -35,6 +35,24 @@ class Config:
     apps: dict[str, str] = field(default_factory=dict)
     search_roots: list[str] = field(default_factory=list)
     voice: dict[str, Any] = field(default_factory=lambda: dict(VOICE_DEFAULTS))
+    hud: dict[str, Any] = field(default_factory=lambda: dict(HUD_DEFAULTS))
+    dev: dict[str, Any] = field(default_factory=lambda: dict(DEV_DEFAULTS))
+
+
+HUD_DEFAULTS: dict[str, Any] = {
+    "enabled": True,          # show the sci-fi HUD in voice mode (typed mode: python -m jarvis --hud)
+    "theme": "reactor",       # reactor (blue arc reactor) | hologram (gold globe); press T in the HUD to switch
+    "fullscreen": True,
+    "hide_when_idle": True,   # minimise the HUD when JARVIS goes back to sleep
+    "port": 8765,
+    "hotkey": "ctrl+alt+j",   # wakes JARVIS from anywhere ("" to turn off)
+}
+
+DEV_DEFAULTS: dict[str, Any] = {
+    "projects_root": "~/Projects",   # where "start a project on X" creates folders
+    "editor": "antigravity",         # antigravity | vscode | cursor, or a command on PATH
+    "watch_interval": 4,             # seconds between checks while watching a project for errors
+}
 
 
 VOICE_DEFAULTS: dict[str, Any] = {
@@ -82,4 +100,6 @@ def load_config(path: Path | None = None) -> Config:
         apps={str(k).lower(): str(v) for k, v in (raw.get("apps") or {}).items()},
         search_roots=[str(p) for p in (raw.get("search_roots") or [])],
         voice={**VOICE_DEFAULTS, **(raw.get("voice") or {})},
+        hud={**HUD_DEFAULTS, **(raw.get("hud") or {})},
+        dev={**DEV_DEFAULTS, **(raw.get("dev") or {})},
     )

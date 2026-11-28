@@ -17,6 +17,7 @@ class Microphone:
         self.paused = False
         self.gain = gain  # software boost for quiet laptop mics
         self.device = device
+        self.on_level = None  # optional callback(rms 0-1)
         self._stream = sd.RawInputStream(samplerate=SAMPLE_RATE, channels=1, dtype="int16",
                                          blocksize=CHUNK, callback=self._callback, device=device)
         self._stream.start()
@@ -27,6 +28,8 @@ class Microphone:
         chunk = np.frombuffer(data, dtype=np.int16)
         if self.gain != 1.0:
             chunk = np.clip(chunk.astype(np.float32) * self.gain, -32768, 32767).astype(np.int16)
+        if self.on_level:  # live level for the HUD (every 80 ms)
+            self.on_level(float(np.sqrt(np.mean(chunk.astype(np.float32) ** 2))) / 32768.0)
         try:
             self._q.put_nowait(chunk.copy())
         except queue.Full:

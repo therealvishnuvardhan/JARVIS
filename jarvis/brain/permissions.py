@@ -27,6 +27,11 @@ class PermissionGate:
         # Who is asking (from voice ID): owner | trusted | guest. Typing at the keyboard counts as owner.
         self.role = "owner"
         self.speaker = ""
+        self._approved: set[str] = set()  # scoped approvals ("edit files in X") for this conversation
+
+    def forget_approvals(self) -> None:
+        """Call when a conversation ends, so a later one asks again."""
+        self._approved.clear()
 
     def check(self, t: Tool, args: dict[str, Any]) -> tuple[bool, str]:
         """Return (allowed, reason)."""
@@ -41,8 +46,13 @@ class PermissionGate:
             return False, f"{who} is a guest and may only use safe actions. Only the owner can approve this."
         if tier is Tier.VERIFY and self.role != "owner":
             return False, f"Only the owner can approve this action; {who} is a trusted user, not the owner."
-        if not self._confirm(action):
+        scope = t.approval_scope(args) if tier is Tier.CONFIRM else None
+        if scope and scope[0] in self._approved:
+            return True, "approved earlier in this conversation"
+        if not self._confirm(scope[1] if scope else action):
             return False, "The user declined this action."
+        if scope:
+            self._approved.add(scope[0])
         if tier is Tier.VERIFY:
             if not pin_is_set():
                 return False, "This action needs a PIN, but none is set. Ask the user to run: python -m jarvis --set-pin"

@@ -40,9 +40,18 @@ class Tool:
     input_schema: dict[str, Any]
     tier: TierSpec
     confirm: str | None = None
+    # Optional: args -> (approval key, what the user approves). One "yes" then covers every call with the
+    # same key for the rest of the conversation, e.g. ("edit:E:/Projects/app", "Edit files in app").
+    scope: Callable[[dict[str, Any]], tuple[str, str] | None] | None = None
 
     def tier_for(self, args: dict[str, Any]) -> Tier:
         return self.tier(args) if callable(self.tier) else self.tier
+
+    def approval_scope(self, args: dict[str, Any]) -> tuple[str, str] | None:
+        try:
+            return self.scope(args) if self.scope else None
+        except Exception:
+            return None
 
     def describe(self, args: dict[str, Any]) -> str:
         """Human-readable sentence for the confirmation prompt."""
@@ -69,10 +78,12 @@ def get_tool(name: str) -> Tool | None:
     return _TOOLS.get(name)
 
 
-def tool(tier: TierSpec = Tier.SAFE, confirm: str | None = None) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
+def tool(tier: TierSpec = Tier.SAFE, confirm: str | None = None,
+         scope: Callable[[dict[str, Any]], tuple[str, str] | None] | None = None,
+         ) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
     def deco(fn: Callable[..., Any]) -> Callable[..., Any]:
         description, schema = _schema_from_function(fn)
-        _TOOLS[fn.__name__] = Tool(fn.__name__, fn, description, schema, tier, confirm)
+        _TOOLS[fn.__name__] = Tool(fn.__name__, fn, description, schema, tier, confirm, scope)
         return fn
 
     return deco

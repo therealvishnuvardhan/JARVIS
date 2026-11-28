@@ -23,5 +23,8 @@ miniaudio>=1.60          # decodes the voice audio
 # Phase 3: voice ID (WeSpeaker voiceprints; the model downloads to data/models on first use)
 sherpa-onnx>=1.10
 
+# Phase 4: HUD server (the HUD itself runs in Microsoft Edge, already on Windows 11)
+aiohttp>=3.9
+
 # dev
 pytest>=8.0

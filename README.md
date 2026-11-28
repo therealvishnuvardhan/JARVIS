@@ -2,8 +2,29 @@
 
 A personal AI assistant for Windows, powered by Claude. See `JARVIS_Master_Plan.pdf` for the full plan.
 
-**Current stage: Phase 3.** Talk to JARVIS ("Hey JARVIS…" or a double clap) or type to it. It knows your
-voice and only obeys you and people you approve.
+**Current stage: Phase 5.** Talk to JARVIS ("Hey JARVIS…", a double clap or Ctrl+Alt+J) or type to it. A sci-fi
+HUD opens when it wakes. It knows your voice, and it can start coding projects, fix errors and watch your code.
+
+## HUD
+
+In voice mode a fullscreen HUD opens when JARVIS wakes and minimises when it goes back to sleep (or when it opens
+an app for you). It shows the arc reactor (or a gold holographic globe: press **T**), live system stats (CPU, GPU,
+memory, battery, drives, network), what you said, the reply as it streams, tool activity, the model in use, cost
+and voice ID. Click the reactor to wake JARVIS. It runs in Microsoft Edge's app mode, so there's nothing to install.
+For typed mode: `python -m jarvis --hud`. Turn it off with `--no-hud` or `hud.enabled: false`.
+
+## Developer mode
+
+| Say | What happens |
+|---|---|
+| "Start a project on a face-recognition attendance system" | Opus writes an implementation plan; JARVIS creates the folder in `dev.projects_root` with PLAN.md, README, AGENTS.md (a brief Antigravity's agent reads), runs `git init` and opens it in Antigravity |
+| "Check my-app for errors and fix them" | runs the checks (TypeScript/lint or Python), reads the files, fixes them, re-checks until clean |
+| "I'm working on my-app, keep an eye on it" | watches the project; when a save introduces new errors, JARVIS speaks up: "Shall I fix it?" |
+| "Run npm install in my-app" | runs it after you approve the exact command |
+| "Undo your changes" | puts back every file JARVIS changed (backups in `data/backups/`) |
+
+Changing files asks once per project per conversation ("Let me edit files in my-app?"); creating new files inside
+the projects folder doesn't ask. Commands always ask, and destructive ones (format, `rm -rf /`, diskpart…) are refused.
 
 ## Setup
 
@@ -128,11 +149,22 @@ jarvis/
     clap.py             double-clap detection
     voiceid.py          voiceprints, roles (owner / trusted / guest)
     enroll.py           --enroll / --voices / --forget
+    hotkey.py           Ctrl+Alt+J wake hotkey
+  hud/
+    server.py           aiohttp server: page + WebSocket of live events and system stats
+    window.py           Edge app-mode window: show on wake, minimise on sleep
+    controller.py       when the HUD shows and hides
+    static/index.html   the HUD itself (canvas reactor / hologram, panels, transcript)
+  dev/
+    projects.py         project detection, checks, editors, backups/undo
+    watcher.py          re-checks a project when you save and raises alerts
+  events.py             event bus (core -> HUD, watchers -> voice)
   tools/
     registry.py         @tool decorator: builds the schema from type hints + docstring
     system.py           time, status, volume, brightness, lock, power
     apps.py             open/close/list apps (Start menu lookup), open websites
     files.py            find, list and open files
+    dev.py              projects, editor, read/write/edit files, commands, checks, watch, undo
 tests/                  run with: .venv\Scripts\python -m pytest
 ```
 

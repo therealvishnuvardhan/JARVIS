@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import collections
 import logging
+import queue
 import random
 import re
 import threading
@@ -20,6 +21,7 @@ import numpy as np
 from rich.console import Console
 
 from jarvis.config import Config
+from jarvis.events import bus
 from jarvis.voice import sounds
 from jarvis.voice.clap import ClapDetector
 from jarvis.voice.listen import CHUNK_SECONDS, Recorder, WakeWord
@@ -74,7 +76,10 @@ class Voice:
         self.mic = Microphone(gain=float(v["mic_gain"]), device=v["mic_device"])
         self.clap = ClapDetector(float(v["clap_sensitivity"])) if v["clap_wake"] else None
         self.vid = VoiceID(float(v["voice_id_threshold"])) if v["voice_id"] else None
-        self.woke_by = ""                           # "wake word" | "name" | "clap"
+        self._manual = threading.Event()            # set by the hotkey or a click on the HUD
+        self.alerts: queue.Queue[dict] = queue.Queue()  # proactive alerts (error watcher, sentinel)
+        self._manual_source = ""
+        self.woke_by = ""                           # "wake word" | "name" | "clap" | "hotkey" | "hud"
         self.wake_audio: np.ndarray | None = None   # the speech that woke JARVIS (for voice ID)
         self.last_audio: np.ndarray | None = None   # the last thing hear() recorded
         # Greetings are made in the background at start-up, so "Hey JARVIS" gets an instant reply.
@@ -82,6 +87,11 @@ class Voice:
         self._last_wake = 0.0
         threading.Thread(target=self.speaker.prepare, args=(self._greeting_texts(), self._greetings),
                          daemon=True, name="prepare-greetings").start()
+
+    def trigger(self, source: str) -> None:
+        """Wake JARVIS without speaking (hotkey, HUD click)."""
+        self._manual_source = source
+        self._manual.set()
 
     def _greeting_texts(self) -> list[str]:
         t = self.cfg.user_title
@@ -124,13 +134,22 @@ class Voice:
             self.clap.reset()
         vad.reset_states()
         self.mic.drain()
+        self._manual.clear()
         preroll: collections.deque[np.ndarray] = collections.deque(maxlen=4)
         recent: collections.deque[np.ndarray] = collections.deque(maxlen=25)  # last 2 s, for voice ID
         burst: list[np.ndarray] = []
         silence = 0.0
 
         while True:
-            chunk = self.mic.read()
+            if self._manual.is_set():
+                self._manual.clear()
+                log.info("woke by %s", self._manual_source)
+                self.woke_by, self.wake_audio = self._manual_source, None
+                return ""
+            if not self.alerts.empty():  # something to tell the user (the caller takes it off the queue)
+                self.woke_by, self.wake_audio = "alert", None
+                return ""
+            chunk = self.mic.read(timeout=0.2)
             if chunk is None:
                 continue
             recent.append(chunk)
@@ -309,9 +328,16 @@ def run_voice(cfg: Config, console: Console, voice: Voice, gate, ask: Callable[[
             return True, current
         return v["strangers"] == "guest", Match("a guest", "guest", 0.0)
 
+    def emit_match(m: Match | None) -> None:
+        _show_match(console, m)
+        if m is not None and m.checked:
+            bus.emit("voice_id", name=m.name, role=m.role, score=m.score)
+
     while True:
         hint = f"'Hey {name}'" + (" or a double clap" if voice.clap else "")
         console.print(f"\n[dim]Listening for {hint}… (Ctrl+C to quit)[/]")
+        bus.emit("state", value="standby")
+        bus.emit("sleep")
         try:
             pending = voice.wait_for_wake()  # a request said in the same breath as the name, or ''
         except KeyboardInterrupt:
@@ -319,20 +345,33 @@ def run_voice(cfg: Config, console: Console, voice: Voice, gate, ask: Callable[[
         follow_up = False
         current: Match | None = None
         wake_audio = voice.wake_audio
+        gate.forget_approvals()  # "edit files in X" approvals last for one conversation
+        context = ""  # something JARVIS said first (an alert) that the next request may refer to
 
-        # Check the voice that woke us before greeting it (a clap has no voice; that's checked on the request).
-        m = voice.identify(wake_audio) if wake_audio is not None and len(pending.split()) < 2 else None
-        if m is not None and m.checked:
-            _show_match(console, m)
-            ok, current = allowed(m, None)
-            if not ok:
-                console.print("[red]  ✗ Not an approved voice; ignoring.[/]")
-                voice.say(stranger_line)
-                continue
-
-        if len(pending.split()) < 2:  # just "Hey JARVIS" or a clap: greet, then listen for the request
+        if voice.woke_by == "alert":
+            alert = voice.alerts.get_nowait()
+            bus.emit("wake", boot=False)
+            bus.emit("alert", title=alert["title"], text=alert["text"])
+            console.print(f"\n[bold yellow]⚠ {alert['title']}:[/] {alert['text']}")
             sounds.play(sounds.WAKE)
-            voice.acknowledge()
+            voice.say(alert["speak"])
+            context = f'[You just alerted the user: "{alert["speak"]}" Details: {alert["text"]}] '
+            follow_up = True  # they may answer ("yes, fix it") without the wake word
+        else:
+            bus.emit("wake", boot=True)
+            # Check the voice that woke us before greeting it (clap/hotkey: checked on the request).
+            m = voice.identify(wake_audio) if wake_audio is not None and len(pending.split()) < 2 else None
+            if m is not None and m.checked:
+                emit_match(m)
+                ok, current = allowed(m, None)
+                if not ok:
+                    console.print("[red]  ✗ Not an approved voice; ignoring.[/]")
+                    voice.say(stranger_line)
+                    continue
+            if len(pending.split()) < 2:  # just "Hey JARVIS" or a clap: greet, then listen for the request
+                sounds.play(sounds.WAKE)
+                bus.emit("state", value="speaking")
+                voice.acknowledge()
 
         while True:  # one conversation: the first request, then follow-ups without the wake word
             try:
@@ -340,6 +379,7 @@ def run_voice(cfg: Config, console: Console, voice: Voice, gate, ask: Callable[[
                     text, audio = pending, wake_audio
                 else:
                     console.print("[dim cyan]  ● listening…[/]")
+                    bus.emit("state", value="listening")
                     text = voice.hear(v["follow_up_seconds"] if follow_up else 7)
                     audio = voice.last_audio
                 pending = ""
@@ -352,7 +392,7 @@ def run_voice(cfg: Config, console: Console, voice: Voice, gate, ask: Callable[[
             console.print(f"\n[bold green]You ›[/] {text}")
 
             m = voice.identify(audio)
-            _show_match(console, m)
+            emit_match(m)
             ok, current = allowed(m, current)
             if not ok:
                 console.print("[red]  ✗ Not an approved voice; ignoring.[/]")
@@ -360,6 +400,7 @@ def run_voice(cfg: Config, console: Console, voice: Voice, gate, ask: Callable[[
                 break
             gate.role = current.role if current else "owner"
             gate.speaker = current.name if current else ""
+            bus.emit("user", text=text, who=(current.name if current and current.name else "YOU").upper())
 
             if DISMISS.match(text):
                 voice.say(f"Very good, {title}.")
@@ -368,8 +409,10 @@ def run_voice(cfg: Config, console: Console, voice: Voice, gate, ask: Callable[[
             # Tell the brain when someone other than the owner is speaking.
             if current and current.role != "owner":
                 text = f"[Voice ID: this is {current.name}, a {current.role} user, not the owner.] {text}"
+            text, context = context + text, ""
 
             sounds.play(sounds.DONE, wait=False)
+            bus.emit("state", value="thinking")
             started = time.monotonic()
             try:
                 error = ask(text)
@@ -384,6 +427,7 @@ def run_voice(cfg: Config, console: Console, voice: Voice, gate, ask: Callable[[
             console.print(f"[dim]  ⏱ {time.monotonic() - started:.1f}s[/]")
             follow_up = True
 
+    bus.emit("state", value="standby")
     gate.role, gate.speaker = "owner", ""
     voice.speaker.stop()
     voice.say(f"Goodbye, {title}.")

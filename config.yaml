@@ -36,6 +36,19 @@ voice:                     # used with: python -m jarvis --voice
   voice_id_threshold: 0.55 # voice match needed (0-1); --mic-test shows your scores
   strangers: ignore        # ignore | guest (unknown voices may use safe actions only)
 
+hud:                       # the sci-fi interface (Phase 4)
+  enabled: true            # shown in voice mode; for typed mode use: python -m jarvis --hud
+  theme: reactor           # reactor (blue arc reactor) | hologram (gold globe). Press T in the HUD to switch
+  fullscreen: true
+  hide_when_idle: true     # minimise the HUD when JARVIS goes back to sleep
+  port: 8765
+  hotkey: ctrl+alt+j       # wakes JARVIS from any app ("" to turn off)
+
+dev:                       # developer mode (Phase 5)
+  projects_root: E:/Projects   # where "start a project on X" creates folders
+  editor: antigravity      # antigravity | vscode | cursor, or any command on PATH
+  watch_interval: 4        # seconds between checks while watching a project for errors
+
 billing:
   credit_usd: 5.00         # API credit you bought; the cost meter shows roughly what's left (0 = hide)
 
