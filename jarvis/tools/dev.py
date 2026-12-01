@@ -36,8 +36,16 @@ def _project_scope(verb: str, key: str = "path"):
     return scope
 
 
+def _edit_tier(args: dict[str, Any]) -> Tier:
+    from jarvis.tools.selfdev import is_protected
+    return Tier.BLOCKED if is_protected(P.resolve(args["path"])) else Tier.CONFIRM
+
+
 def _write_tier(args: dict[str, Any]) -> Tier:
     path = P.resolve(args["path"])
+    from jarvis.tools.selfdev import is_protected
+    if is_protected(path):
+        return Tier.BLOCKED
     # New files inside the projects folder are harmless; overwriting anything, or writing elsewhere, asks.
     return Tier.SAFE if (P.inside_projects(path) and not path.exists()) else Tier.CONFIRM
 
@@ -151,6 +159,9 @@ def read_file(path: str, start_line: int = 1, max_lines: int = 400) -> str:
         max_lines: How many lines to show.
     """
     p = P.resolve(path)
+    from jarvis.tools.selfdev import is_protected
+    if is_protected(p):
+        return "That's private (API keys, logins, voiceprints, memory). I don't read it."
     if not p.is_file():
         return f"{p} isn't a file."
     if p.stat().st_size > MAX_READ_BYTES:
@@ -181,7 +192,7 @@ def write_file(path: str, content: str) -> str:
     return f"Wrote {p} ({len(content.splitlines())} lines)."
 
 
-@tool(tier=Tier.CONFIRM, confirm="Edit {path}", scope=_project_scope("edit"))
+@tool(tier=_edit_tier, confirm="Edit {path}", scope=_project_scope("edit"))
 def edit_file(path: str, old_text: str, new_text: str) -> str:
     """Change part of a file: replaces old_text (which must appear exactly once) with new_text.
     Read the file first and copy old_text exactly, including indentation.

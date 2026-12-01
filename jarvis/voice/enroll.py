@@ -19,7 +19,9 @@ def enroll(cfg: Config, console: Console, name: str, role: str | None) -> None:
     if not existing:
         role = "owner"  # the first voice is the owner's
     elif role is None:
-        role = "trusted"
+        # re-enrolling someone keeps their role (re-enrolling the owner must not demote them)
+        same = next((p for n, p in existing.items() if n.lower() == name.lower()), None)
+        role = same["role"] if same else "trusted"
     if role == "owner" and existing and name not in existing and any(p["role"] == "owner" for p in existing.values()):
         console.print("[red]There's already an owner. Enroll this person as trusted or guest, "
                       "or remove the owner first with --forget.[/]")
@@ -63,6 +65,72 @@ def enroll(cfg: Config, console: Console, name: str, role: str | None) -> None:
                               "If this keeps happening, lower voice_id_threshold in config.yaml a little.")
     finally:
         mic.close()
+
+
+def learn_others(cfg: Config, console: Console, seconds: int = 60) -> None:
+    """Teach voice ID what is NOT you: play a video, podcast or TV with people talking for a minute."""
+    import time
+    vid = VoiceID(float(cfg.voice["voice_id_threshold"]))
+    mic = Microphone(gain=float(cfg.voice["mic_gain"]), device=cfg.voice["mic_device"])
+    rec = Recorder(end_silence=0.6, max_seconds=4)
+    console.print(f"[bold cyan]Learning other voices for {seconds} s.[/] Play a YouTube video, a podcast or the TV "
+                  "with people talking, and don't speak yourself.\n")
+    end, n = time.monotonic() + seconds, 0
+    try:
+        while time.monotonic() < end:
+            audio = rec.record(mic, start_timeout=3)
+            if audio is not None and len(audio) / 16_000 >= 1.5:
+                m = vid.identify(audio)
+                vid.add_impostor(audio)
+                n += 1
+                console.print(f"  learned clip {n} (it scored {m.score:.2f} against you)")
+    finally:
+        mic.close()
+    console.print(f"\n[green]Learned {n} clips of other voices.[/] JARVIS will now ignore voices like those.")
+
+
+def learn_echo(cfg: Config, console: Console) -> None:
+    """Play JARVIS's own voice and record it through the mic: that echo is definitely not you."""
+    import threading
+    import time
+    from jarvis.voice.tts import Speaker
+    v = cfg.voice
+    vid = VoiceID(float(v["voice_id_threshold"]))
+    mic = Microphone(gain=float(v["mic_gain"]), device=v["mic_device"])
+    sp = Speaker(v["tts_voice"], v["tts_rate"], v["tts_pitch"], bool(v["tts_effect"]), v["tts_engine"],
+                 v["kokoro_voice"], float(v["kokoro_speed"]))
+    lines = [f"Hey {cfg.address}, sounds good. I'll be right here if you need me.",
+             "Ooh, fun one. Let me plan that out. Okay so, from what I'm seeing, the build passed and everything's green.",
+             "Powering down. Shout if you need me. It's twenty seven degrees outside, overcast, with a chance of rain.",
+             "Honestly? I'd go with the second option. It's cheaper, faster, and the reviews are much better.",
+             "Good evening! All systems online. You've got two meetings tomorrow and seven unread emails."]
+    console.print("Stay quiet for about 25 seconds while JARVIS talks to itself…")
+    chunks: list = []
+    stop = threading.Event()
+
+    def record() -> None:
+        mic.drain()
+        while not stop.is_set():
+            c = mic.read(timeout=0.2)
+            if c is not None:
+                chunks.append(c)
+    t = threading.Thread(target=record, daemon=True)
+    t.start()
+    for line in lines:
+        sp.say(line)
+    time.sleep(0.4)
+    stop.set()
+    t.join()
+    mic.close()
+    audio = np.concatenate(chunks).astype(np.float32) / 32768.0
+    seg, n = 16_000 * 2, 0
+    for i in range(0, len(audio) - seg, seg):
+        piece = audio[i:i + seg]
+        if np.sqrt(np.mean(piece ** 2)) > 0.01:
+            vid.add_impostor(piece)
+            n += 1
+    still = sum(1 for i in range(0, len(audio) - seg, seg) if vid.identify(audio[i:i + seg]).name)
+    console.print(f"[green]Learned {n} clips of JARVIS's own voice.[/] Echo clips still accepted as you: {still}.")
 
 
 def list_voices(console: Console) -> None:

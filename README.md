@@ -6,6 +6,33 @@ A personal AI assistant for Windows, powered by Claude. See `JARVIS_Master_Plan.
 clap or Ctrl+Alt+J and a WebGL HUD opens; say "goodbye" and it hides again. It knows your voice, codes with you,
 guards your deployments, and handles email, meetings and WhatsApp.
 
+## Talking to JARVIS
+
+- **Interrupt any time:** while JARVIS talks it keeps listening. Say "Jarvis"/"stop" or just start talking;
+  only your voice counts. (`barge_in` in config)
+- **Focus mode:** in a meeting (Zoom/Teams/Meet/Webex/Discord call) or anything fullscreen (games, videos), JARVIS
+  answers by voice only and keeps the HUD hidden. (`hud.focus_mode`)
+- **It changes its own settings:** "call me boss", "my name's Vish", "speak a bit slower", "use the gold theme",
+  "move the calendar down", "hide the news ticker", "move GPU to the right", "turn on gesture wake". Saved to
+  `config.yaml` / `data/hud_layout.json` for you (comments kept).
+- **Local brain:** "switch to local mode" (free, private, on this laptop via Ollama, `qwen3:4b-instruct`) /
+  "switch back to Claude".
+- **Voice:** Kokoro (local, natural). `python -m jarvis --voice-test` to compare voices.
+- **Workspace:** press **W** in the HUD or say "open the workspace": a chat + document panel. Ask for a PDF or Word
+  document ("make a PDF study guide on…") and it appears there; files go to `Documents\JARVIS`.
+- **Shut down:** "JARVIS, shut down" powers down (still listening); the next "Hey JARVIS" boots up again.
+
+## Memory, routines, study, food, screen (Phases 8-12)
+
+- Remembers what you tell it ("my sister's name is Priya") in `data/memory.db`; "what did we talk about yesterday?"
+- First wake of the day: greeting + morning briefing (weather, calendar, mail, deploys, headlines).
+- Routines: "work protocol", "gaming mode", "night mode", "focus mode" (edit `protocols:` in config.yaml).
+  Lights: OpenRGB (PC RGB, enable its SDK server) and Home Assistant (`HA_URL`, `HA_TOKEN` in .env).
+- Gestures: hold an open palm to the webcam (tray > Gesture wake, off by default).
+- Study: "quiz me on operating systems", "make flashcards from this PDF", "summarise my notes PDF".
+- Food: "order my usual" / "find biryani on Swiggy" opens the app; you pay.
+- Screen: "what's this error on my screen?" (JARVIS takes a screenshot and looks).
+
 ## Always running
 
 ```powershell

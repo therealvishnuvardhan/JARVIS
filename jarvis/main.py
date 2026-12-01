@@ -8,6 +8,8 @@ from __future__ import annotations
 import argparse
 import getpass
 import os
+import re
+import shutil
 import sys
 import threading
 import time
@@ -47,7 +49,8 @@ HELP = """[bold]Commands[/]
 Press Ctrl+C while JARVIS is working to cancel the current request."""
 
 MODE_TEXT = {"auto": "hybrid: {fast} first, {smart} for hard requests",
-             "fast": "fast only: {fast}", "smart": "expert only: {smart}"}
+             "fast": "fast only: {fast}", "smart": "expert only: {smart}",
+             "local": "local: {local} on this laptop (Claude if it's unavailable)"}
 
 
 def _confirm(action: str) -> bool:
@@ -61,7 +64,8 @@ def _ask_pin() -> str:
 
 
 def _mode_text(cfg: Config, mode: str) -> str:
-    return MODE_TEXT[mode].format(fast=display_name(cfg.fast_model), smart=display_name(cfg.smart_model))
+    return MODE_TEXT.get(mode, MODE_TEXT["auto"]).format(fast=display_name(cfg.fast_model),
+                                                         smart=display_name(cfg.smart_model), local=cfg.local_model)
 
 
 def _banner(cfg: Config, voice: bool = False) -> None:
@@ -99,7 +103,7 @@ def _meter(cfg: Config, stats: RequestStats, ledger: CostLedger) -> None:
                   f"{_credit_left(cfg, ledger)}[/]")
     left = max(0.0, cfg.credit_usd - ledger.all_time["total_usd"]) if cfg.credit_usd > 0 else None
     bus.emit("meter", route=route, tokens=tokens, cost="≈" + cost, session=fmt_usd(ledger.session_cost),
-             left=fmt_usd(left) if left is not None else "")
+             left=fmt_usd(left) if left is not None else "", requests=ledger.session_requests)
 
 
 def _cost_report(cfg: Config, ledger: CostLedger) -> None:
@@ -141,6 +145,80 @@ def _progress_kind(reason: str) -> tuple[str, str]:
     return "think", "Thinking it through"
 
 
+_TO = r"(?:jarvis\W+)?(?:please\W+)?(?:switch|change|go|move|flip|shift|swap|turn)\s+(?:over\s+|back\s+)?(?:to\s+)?(?:the\s+|your\s+)?"
+LOCAL_ON = re.compile(rf"^\W*(?:{_TO}(?:local|offline)(?:\s+(?:mode|model|brain|ai))?|(?:use|enable)\s+(?:the\s+|your\s+)?local\s+"
+                      r"(?:mode|model|brain|ai)|local\s+mode(?:\s+on)?)\W*$", re.I)
+LOCAL_OFF = re.compile(rf"^\W*(?:{_TO}(?:claude|cloud|online|smart|normal|haiku|opus|anthropic)"
+                       r"(?:[\s.]+(?:haiku|opus|mode|model|brain|ai|[\d.]+))*|(?:use|enable)\s+"
+                       r"(?:the\s+)?(?:claude|cloud)(?:[\s.]+(?:haiku|opus|mode|model|brain|[\d.]+))*|local\s+mode\s+off|"
+                       r"(?:turn\s+off|exit|leave|stop)\s+(?:the\s+)?local(?:\s+(?:mode|model|brain))?|"
+                       rf"{_TO}(?:back|online))\W*$", re.I)
+
+
+BRAIN_SWITCH = re.compile(
+    rf"^\W*(?:{_TO}|(?:please\W+)?(?:(?:always|from now on|by default)\W+)?(?:use|enable|activate|turn on)\s+"
+    r"(?:the\s+|your\s+)?)(?:claude\s+)?(?P<m>opus|haiku|sonnet|expert|smart(?:est)?|fast(?:est)?|quick|hybrid|"
+    r"auto(?:matic)?)(?:[\s.]+(?:haiku|opus|mode|model|brain|ai|only|[\d.]+))*"
+    r"(?P<p>\W+(?:always|permanently|by default|from now on))?\W*$", re.I)
+BRAIN_NAMES = {"smart": "Opus, my expert brain", "fast": "Haiku, my fast brain",
+               "auto": "hybrid: Haiku first, and Opus for the hard stuff"}
+
+
+def _brain_switch(cfg: Config, agent: Agent, text: str) -> str | None:
+    """'switch to Claude Opus' / 'use Haiku' / 'go back to hybrid' (add 'always' to save it)."""
+    m = BRAIN_SWITCH.match(text)
+    if not m:
+        return None
+    w = m.group("m").lower()
+    mode = "smart" if w in ("opus", "sonnet", "expert", "smart", "smartest") else \
+        "fast" if w in ("haiku", "fast", "fastest", "quick") else "auto"
+    permanent = bool(m.group("p")) or bool(re.search(r"\b(always|permanently|by default|from now on)\b", text, re.I))
+    agent.mode = mode
+    if permanent:
+        from jarvis.tools.settings import write_config_value
+        write_config_value("brain", "mode", mode)
+        cfg.mode = mode
+    bus.emit("brain", model=display_name(agent.starting_model()))
+    audit("brain_mode", mode=mode, permanent=permanent)
+    extra = " Saved as the default." if permanent else " Just for now; say 'always' to make it the default."
+    cost = " Heads up, Opus costs more per answer." if mode == "smart" else ""
+    return f"Done, I'm on {BRAIN_NAMES[mode]}.{cost}{extra}"
+
+
+def _mode_command(cfg: Config, agent: Agent, text: str) -> str | None:
+    """'switch to local mode' / 'switch back to Claude' / 'switch to Opus'. Returns what to say, or None."""
+    name = cfg.user_name or cfg.user_title
+    said = _brain_switch(cfg, agent, text)
+    if said:
+        return said
+    if LOCAL_ON.match(text):
+        if agent.mode == "local":
+            return "I'm already on my local brain."
+        from jarvis.brain.local import LocalUnavailable
+        brain = agent.local_brain()
+        try:
+            brain.check()
+        except LocalUnavailable as e:
+            return str(e)
+        agent.mode = "local"
+        threading.Thread(target=brain.warm_up, daemon=True).start()
+        bus.emit("brain", model=display_name(agent.starting_model()))
+        audit("brain_mode", mode="local", model=cfg.local_model)
+        return f"Switched to my local brain, {name}. Totally free and private. I'm a little less clever here, mind."
+    if LOCAL_OFF.match(text):
+        if agent.mode != "local":
+            return "I'm already on Claude."
+        if cfg.mode == "local":   # local had been saved as the permanent setting: undo that too
+            from jarvis.tools.settings import write_config_value
+            write_config_value("brain", "mode", "auto")
+            cfg.mode = "auto"
+        agent.mode = cfg.mode
+        bus.emit("brain", model=display_name(agent.starting_model()))
+        audit("brain_mode", mode=agent.mode)
+        return "Back on Claude. Full brain power."
+    return None
+
+
 def _level_emitter():
     """Mic level -> HUD, at most ~12 times a second."""
     last = [0.0]
@@ -157,9 +235,17 @@ def _ask_safely(agent: Agent, text: str) -> str | None:
     """Run one request. Returns a short error message for the user, or None if it went fine."""
     audit("user_request", text=text)
     bus.emit("brain", model=display_name(agent.starting_model()))
+    from jarvis.brain.local import LocalUnavailable
     try:
-        agent.ask(text)
+        reply = agent.ask(text)
+        try:  # long-term memory of the conversation (local SQLite)
+            from jarvis import memory
+            memory.log_turn(re.sub(r"^\[[^\]]*\]\s*", "", text.split("\n")[-1]), reply or "")
+        except Exception:
+            pass
         return None
+    except LocalUnavailable as e:
+        msg = f"{e} Say 'switch back to Claude' to use the cloud brain."
     except anthropic.AuthenticationError:
         msg = "The API key was rejected. Check ANTHROPIC_API_KEY in .env."
     except anthropic.RateLimitError:
@@ -201,6 +287,14 @@ def run() -> None:
     parser.add_argument("--install", action="store_true", help="start JARVIS with Windows, in the background")
     parser.add_argument("--uninstall", action="store_true", help="stop starting JARVIS with Windows")
     parser.add_argument("--google-login", action="store_true", help="connect Gmail, Calendar and Contacts")
+    parser.add_argument("--voice-test", action="store_true", help="hear the available JARVIS voices and pick one")
+    parser.add_argument("--whatsapp-link", action="store_true", help="link your WhatsApp (chat with JARVIS from your phone)")
+    parser.add_argument("--voice-calibrate", action="store_true",
+                        help="JARVIS asks you to say a few phrases and tunes voice ID to your voice and this mic")
+    parser.add_argument("--learn-echo", action="store_true",
+                        help="teach voice ID what JARVIS's own voice sounds like through the mic (so it's never 'you')")
+    parser.add_argument("--learn-others", action="store_true",
+                        help="teach voice ID what is NOT you (play a video with people talking for a minute)")
     args = parser.parse_args()
     if args.background:
         args.voice = True
@@ -210,6 +304,20 @@ def run() -> None:
 
     setup_logging()
     cfg = load_config()
+
+    if args.voice_test:
+        from jarvis.voice.tts import Speaker
+        name = cfg.user_name or "sir"
+        line = (f"Evening, {name}! Good to have you back. Your deployments are all healthy, it's twenty seven "
+                "degrees in Mangaluru, and I've kept the kettle metaphorically warm. What are we building today?")
+        options = ["bm_george", "bm_lewis", "bm_daniel", "bm_fable", "bm_george:0.6,bm_lewis:0.4", "bm_george:0.7,bm_daniel:0.3"]
+        for i, voice_name in enumerate(options, 1):
+            console.print(f"[cyan]{i}.[/] Kokoro {voice_name}")
+            Speaker(engine="kokoro", kokoro_voice=voice_name, effect=False).say(line)
+        console.print("[cyan]7.[/] Kokoro bm_george + AI effect")
+        Speaker(engine="kokoro", kokoro_voice="bm_george", effect=True).say(line)
+        console.print("\nPut your favourite in config.yaml under voice: as kokoro_voice (and tts_effect: true for 7).")
+        return
 
     if args.google_login:
         from jarvis.comms import google
@@ -239,6 +347,26 @@ def run() -> None:
 
     if args.set_pin:
         _set_pin_flow()
+        return
+
+    if args.whatsapp_link:
+        from jarvis import remote
+        remote.link(console)
+        return
+
+    if args.voice_calibrate:
+        from jarvis.voice.calibrate import calibrate
+        from jarvis.voice.voiceid import load_profiles
+        owner = next((n for n, p in load_profiles().items() if p["role"] == "owner"), None)
+        if owner:
+            calibrate(cfg, console, owner)
+        else:
+            console.print("Enroll your voice first: --enroll YourName")
+        return
+
+    if args.learn_others or args.learn_echo:
+        from jarvis.voice import enroll
+        enroll.learn_echo(cfg, console) if args.learn_echo else enroll.learn_others(cfg, console)
         return
 
     if args.enroll or args.voices or args.forget:
@@ -272,6 +400,12 @@ def run() -> None:
 
     def on_text(text: str) -> None:
         state["active"] = time.monotonic()
+        if state.get("channel") == "workspace":  # typed in the HUD workspace: show it there, don't speak it
+            bus.emit("ws_reply", text=text)
+            return
+        if state.get("channel") == "whatsapp":   # from the phone: collect the reply for WhatsApp
+            state["wa_buf"].append(text)
+            return
         if not state["streaming"]:
             console.print(f"\n[bold cyan]{cfg.assistant_name}[/] ", end="")
             state["streaming"] = True
@@ -332,6 +466,75 @@ def run() -> None:
             console.print(f"[yellow]HUD couldn't start ({e}). Is another JARVIS already running?[/]")
             hud = None
 
+    # The HUD workspace: typed chat goes to the same brain, one request at a time.
+    agent_lock = threading.Lock()
+
+    # Background tasks and monitors (schedule_task): a separate agent with a fresh conversation each run. It
+    # can't get permission from anyone, so anything that needs a yes is refused. It waits its turn behind the
+    # user's own requests (same lock), so it never talks over a conversation.
+    from jarvis.tools import reminders as reminders_mod
+
+    def run_task(item: dict) -> str:
+        bg = Agent(cfg=cfg, tools=tools, gate=PermissionGate(lambda action: False, lambda: ""), callbacks=Callbacks())
+        last = item.get("last_result", "")
+        prompt = ("[Background task you scheduled earlier. The user may not be at the laptop. Do it now with your "
+                  "tools; anything that needs their permission will be refused, so just report it instead.]\n"
+                  f"Task: {item['message']}\n"
+                  + (f"[Your report last time: {last}]\n" if last else "")
+                  + ("If nothing meaningful changed since last time and nothing needs attention, reply with exactly "
+                     "[nothing new]. " if item.get("notify") == "on_change" else "")
+                  + "Otherwise reply in one to three short, spoken-style sentences.")
+        with agent_lock:
+            return bg.ask(prompt)
+    reminders_mod.TASK_RUNNER = run_task
+    from jarvis import docindex
+    docindex.start_background()   # keeps the search index of the user's documents fresh
+    if hud:
+        def on_chat(text: str) -> None:
+            def run() -> None:
+                with agent_lock:
+                    state["channel"], state["streaming"], state["replied"] = "workspace", False, False
+                    bus.emit("ws_user", text=text)
+                    try:
+                        switched = _mode_command(cfg, agent, text)
+                        if switched:
+                            bus.emit("ws_reply", text=switched)
+                        else:
+                            err = _ask_safely(agent, text)
+                            if err:
+                                bus.emit("ws_reply", text=f"\n\n_{err}_")
+                    finally:
+                        state["channel"] = None
+                        bus.emit("ws_done")
+                        _after_request(cfg, agent, ledger)
+            threading.Thread(target=run, daemon=True, name="workspace-chat").start()
+        hud.on_chat = on_chat
+
+    # Remote control from the phone (WhatsApp self-chat): same brain, same safety rules.
+    from jarvis import remote as remote_mod
+    remote = None
+    if cfg.whatsapp_remote and shutil.which("node"):   # not linked yet: the bridge shows a QR until you scan it
+        def on_remote(text: str) -> str:
+            with agent_lock:
+                state["channel"], state["wa_buf"] = "whatsapp", []
+                saved = gate._confirm, gate._ask_pin, gate.role, gate.speaker
+                gate._confirm, gate._ask_pin = remote.confirm, (lambda: "")   # PIN actions can't be approved remotely
+                gate.role, gate.speaker = "owner", ""
+                gate.forget_approvals()
+                switched = _mode_command(cfg, agent, text)
+                try:
+                    err = None if switched else _ask_safely(agent, text)
+                finally:
+                    gate._confirm, gate._ask_pin, gate.role, gate.speaker = saved
+                    state["channel"] = None
+                    _after_request(cfg, agent, ledger)
+                return switched or "".join(state["wa_buf"]).strip() or err or "Done."
+        remote = remote_mod.WhatsAppRemote(on_remote)
+        remote.start()
+        bus.subscribe(lambda ev: remote.send(f"⚠️ {ev.get('title', 'Alert')}\n{ev.get('text', '')}")
+                      if ev["type"] == "alert" else None)
+        console.print("[dim]WhatsApp remote: chat with JARVIS in your 'Message yourself' chat.[/]")
+
     tray = None
     if voice:  # tray icon: wake, pause listening, quit
         import _thread
@@ -343,12 +546,66 @@ def run() -> None:
         def quit_jarvis() -> None:
             voice.quitting = True
             _thread.interrupt_main()
-        tray = Tray(on_wake=lambda: voice.trigger("tray"), on_quit=quit_jarvis, on_pause=set_paused)
+
+        from jarvis.voice.gestures import GestureWatcher
+        gestures = GestureWatcher(lambda: voice.trigger("gesture"))
+        if cfg.voice.get("gestures"):
+            gestures.start()
+
+        def set_gestures(on: bool) -> None:
+            cfg.voice["gestures"] = on
+            gestures.start() if on else gestures.stop()
+            bus.emit("notice", text=f"Gesture wake {'on' if on else 'off'}")
+        state["gestures"] = set_gestures
+        from jarvis import stark
+        stark.GESTURE_WATCHER = gestures   # shares the camera: paused while Stark mode is on
+        tray = Tray(on_wake=lambda: voice.trigger("tray"), on_quit=quit_jarvis, on_pause=set_paused,
+                    toggles=[("Gesture wake (camera)", lambda: gestures.running, set_gestures)])
         try:
             tray.start()
         except Exception as e:
             console.print(f"[yellow]No tray icon ({e}).[/]")
             tray = None
+    # JARVIS changing its own settings ("call me boss", "use the gold theme"): apply them live.
+    from jarvis.tools import settings as settings_tool
+
+    def on_setting(name: str, value) -> None:
+        if name in ("my_name", "what_to_call_me"):
+            agent.rebuild_persona()
+        if name == "hud_theme":
+            bus.emit("theme", value=value)
+        if name == "brain_mode" and value in MODES:
+            agent.mode = value
+            bus.emit("brain", model=display_name(agent.starting_model()))
+        if name == "hide_hud_when_idle" and hud:
+            hud.hide_when_idle = bool(value)
+            if not value:
+                bus.emit("hud_window", action="show")   # "keep the HUD open": show it now and leave it up
+        if voice and name in ("voice", "speech_speed", "voice_effect", "my_name", "what_to_call_me", "voice_match_strictness"):
+            voice.refresh()
+        if name == "gesture_wake" and state.get("gestures"):
+            state["gestures"](bool(value))
+    settings_tool.ON_CHANGE = on_setting
+
+    # Self-upgrade: after a successful code change, hand over to a fresh JARVIS running the new code.
+    from jarvis.tools import selfdev
+
+    def restart_self() -> None:
+        if not voice:
+            console.print("[yellow]Code updated. Restart JARVIS to load it.[/]")
+            return
+
+        def go() -> None:
+            from jarvis import service
+            if remote:
+                remote.stop()
+            service.restart_later(6)
+            voice.quitting = True
+            import _thread
+            _thread.interrupt_main()
+        threading.Timer(7, go).start()   # time to say "restarting" first
+    selfdev.RESTART = restart_self
+
     # Error-watcher alerts: spoken in voice mode, printed when typing.
     from jarvis.dev import watcher
 
@@ -356,6 +613,8 @@ def run() -> None:
         bus.emit("alert", title=a["title"], text=a["text"])
         console.print(f"\n[bold yellow]⚠ {a['title']}[/]\n[yellow]{a['text']}[/]\n[dim]Ask me to fix it.[/]")
     watcher.ALERT_SINK = voice.alerts.put if voice else typed_alert
+    from jarvis.tools import reminders
+    reminders.ALERT_SINK = voice.alerts.put if voice else typed_alert   # reminders/timers are spoken when due
 
     # DevOps guardian (Phase 6): watches Vercel, sites and CI in the background.
     from jarvis.devops import sentinel as sentinel_mod
@@ -387,34 +646,45 @@ def run() -> None:
 
     if voice:
         from jarvis.voice.session import run_voice
-        console.print(f"[dim]Voice: Whisper {voice.stt.name} on {voice.stt.device.upper()}, "
-                      f"speaking as {cfg.voice['tts_voice']}.[/]")
+        speaking = (f"Kokoro {cfg.voice['kokoro_voice']}" if voice.speaker.engine == "kokoro" else cfg.voice["tts_voice"])
+        console.print(f"[dim]Voice: Whisper {voice.stt.name} on {voice.stt.device.upper()}, speaking as {speaking}.[/]")
 
         def ask(text: str) -> str | None:
             state["streaming"], state["replied"] = False, False
+            switched = _mode_command(cfg, agent, text.split("] ")[-1])  # ignore a voice-ID / alert prefix
+            if switched:
+                console.print(f"\n[bold cyan]{cfg.assistant_name}[/] {switched}")
+                voice.speaker.say(switched, wait=False)
+                return None
             state["active"] = time.monotonic()
             done = threading.Event()
 
             def still_working() -> None:  # long silence while busy: say so, at most twice
                 said = 0
                 while not done.wait(1.0) and said < 2:
+                    if voice.confirming:   # waiting for the user's yes/no: stay quiet
+                        state["active"] = time.monotonic()
+                        continue
                     if time.monotonic() - state["active"] > 14 and not voice.speaker.speaking:
                         voice.progress("still")
                         state["active"] = time.monotonic()
                         said += 1
             threading.Thread(target=still_working, daemon=True).start()
             try:
-                return _ask_safely(agent, text)
+                with agent_lock:
+                    return _ask_safely(agent, text)
             finally:
                 done.set()
                 bus.emit("reply_end")
 
+        if not args.background:
+            voice.dormant = False  # console mode: the HUD already played its start-up when it opened
         if args.background and tray:
             tray.notify("J.A.R.V.I.S. is running", f"Say 'Hey {cfg.assistant_name}', clap twice or press "
                                                     f"{cfg.hud['hotkey'].upper()}.")
         try:
             run_voice(cfg, console, voice, gate, ask, lambda: _after_request(cfg, agent, ledger),
-                      announce=not args.background)
+                      announce=not args.background, cancel=agent.cancel)
         finally:
             if hud:
                 hud.window.close()
@@ -463,6 +733,10 @@ def run() -> None:
             continue
 
         state["streaming"], state["replied"] = False, False
+        switched = _mode_command(cfg, agent, text)
+        if switched:
+            console.print(f"[bold cyan]{cfg.assistant_name}[/] {switched}")
+            continue
         bus.emit("user", text=text, who="YOU")
         bus.emit("state", value="thinking")
         try:

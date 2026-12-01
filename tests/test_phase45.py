@@ -46,7 +46,7 @@ def test_hud_server_replays_state_and_streams_events():
     import aiohttp
     from jarvis.hud.server import HudServer
     commands = []
-    srv = HudServer(_free_port(), "hologram", on_command=commands.append)
+    srv = HudServer(_free_port(), "hologram", on_command=commands.append, feeds_enabled=False)
     srv.start()
     bus.emit("state", value="thinking")
     bus.emit("tool", name="open_app", args={"name": "chrome"})
@@ -56,7 +56,9 @@ def test_hud_server_replays_state_and_streams_events():
             page = await s.get(srv.url)
             assert "J.A.R.V.I.S. HUD" in await page.text()
             async with s.ws_connect(srv.url + "ws") as ws:
-                seen = [(await ws.receive_json(timeout=5)) for _ in range(3)]
+                seen = [await ws.receive_json(timeout=5)]
+                while not {"state", "tool"} <= {e["type"] for e in seen}:   # the replay, in any order
+                    seen.append(await ws.receive_json(timeout=5))
                 await ws.send_json({"cmd": "activate"})
                 bus.emit("reply", text="Hi there")
                 while True:

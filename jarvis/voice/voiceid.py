@@ -30,6 +30,9 @@ MODEL_PATH = DATA_DIR / "models" / "wespeaker_en_voxceleb_resnet34_LM.onnx"
 VOICES_DIR = DATA_DIR / "voices"
 ROLES = ("owner", "trusted", "guest")
 MIN_SECONDS = 1.0  # shorter clips ("yes") don't carry enough voice to identify reliably
+IMPOSTORS_FILE = VOICES_DIR / "_others.npy"   # voices known not to be you (JARVIS's echo, videos, TV)
+MAX_IMPOSTORS = 300
+IMPOSTOR_MARGIN = 0.02  # you must match yourself at least this much better than the closest "other" voices
 
 ENROLL_SENTENCES = [
     "Hey Jarvis, what's on my schedule for today?",
@@ -50,7 +53,10 @@ class Match:
 
 
 class VoiceID:
-    def __init__(self, threshold: float = 0.5) -> None:
+    def __init__(self, threshold: float = 0.5, margin: float = IMPOSTOR_MARGIN, method: str = "raw") -> None:
+        self.margin = margin
+        self.method = method   # raw | centered (set by --voice-calibrate)
+        self.last_others = -1.0
         import sherpa_onnx
         if not MODEL_PATH.exists():
             MODEL_PATH.parent.mkdir(parents=True, exist_ok=True)
@@ -60,6 +66,7 @@ class VoiceID:
         self._ex = sherpa_onnx.SpeakerEmbeddingExtractor(cfg)
         self.threshold = threshold
         self.profiles: dict[str, dict] = {}
+        self._impostors = np.load(IMPOSTORS_FILE) if IMPOSTORS_FILE.exists() else None
         self.reload()
 
     # ------------------------------------------------------------ voiceprints
@@ -73,17 +80,50 @@ class VoiceID:
         return v / (np.linalg.norm(v) + 1e-9)
 
     def identify(self, audio: np.ndarray) -> Match:
+        """Who is talking. A voice must match an enrolled person above the threshold AND clearly better than
+        the 'everyone else' voices heard through this mic (JARVIS's own voice, videos, other people)."""
         if len(audio) / 16_000 < MIN_SECONDS:
             return Match(None, None, 0.0, checked=False)
         v = self.embed(audio)
+        imp = getattr(self, "_impostors", None)
+        centered = getattr(self, "method", "raw") == "centered" and imp is not None and len(imp) >= 5
+        if centered:  # remove what every voice through this mic has in common ("mic colour")
+            mu = imp.mean(axis=0)
+            unit = lambda x: (x - mu) / (np.linalg.norm(x - mu) + 1e-9)  # noqa: E731
+            vv = unit(v)
         best, score = None, -1.0
         for name, p in self.profiles.items():
-            s = float(np.dot(v, p["vec"]))
+            s = float(np.dot(vv, unit(p["vec"]))) if centered else float(np.dot(v, p["vec"]))
             if s > score:
                 best, score = name, s
-        if best is not None and score >= self.threshold:
+        others = -1.0 if centered else self.impostor_score(v)
+        self.last_others = others
+        if best is not None and score >= self.threshold and score - others >= self.margin:
             return Match(best, self.profiles[best]["role"], score)
         return Match(None, None, max(score, 0.0))
+
+    # ------------------------------------------------------------ "everyone else" (impostor) voices
+
+    def impostor_score(self, v: np.ndarray) -> float:
+        """How much this voice resembles the voices known NOT to be enrolled people (mean of the 5 closest)."""
+        imp = getattr(self, "_impostors", None)
+        if imp is None or not len(imp):
+            return -1.0
+        sims = imp @ v
+        return float(np.sort(sims)[-3:].mean())
+
+    def add_impostor(self, audio: np.ndarray) -> None:
+        """Remember a voice that is definitely not an enrolled person (e.g. JARVIS's own voice via the mic)."""
+        if len(audio) / 16_000 < 1.5:
+            return
+        v = self.embed(audio)[None, :]
+        imp = getattr(self, "_impostors", None)
+        self._impostors = v if imp is None else np.vstack([imp, v])[-MAX_IMPOSTORS:]
+        try:
+            IMPOSTORS_FILE.parent.mkdir(parents=True, exist_ok=True)
+            np.save(IMPOSTORS_FILE, self._impostors)
+        except OSError:
+            pass
 
     # ------------------------------------------------------------ profiles on disk
 

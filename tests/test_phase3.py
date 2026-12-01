@@ -53,7 +53,7 @@ def voices_dir(tmp_path, monkeypatch):
 class FakeVID(voiceid.VoiceID):
     """VoiceID without the model: the 'audio' is already a voiceprint."""
     def __init__(self, threshold=0.55):
-        self.threshold = threshold
+        self.threshold, self.margin, self.last_others = threshold, voiceid.IMPOSTOR_MARGIN, -1.0
         self.reload()
 
     def embed(self, audio):
@@ -84,6 +84,18 @@ def test_enroll_identify_and_forget(voices_dir):
     assert voiceid.remove_profile("ravi")
     vid.reload()
     assert list(vid.profiles) == ["Vishnu"]
+
+
+def test_other_voices_block_lookalikes(voices_dir, monkeypatch):
+    monkeypatch.setattr(voiceid, "IMPOSTORS_FILE", voices_dir.parent / "others.npy")
+    vid = FakeVID(threshold=0.6)
+    vid._impostors = None
+    vid.enroll("Vishnu", [clip([1, 0, 0, 0])], "owner")
+    lookalike = clip([0.8, 0.6, 0, 0])                      # e.g. JARVIS's own voice through the laptop mic (0.8)
+    assert vid.identify(lookalike).name == "Vishnu"         # before: wrongly accepted
+    vid.add_impostor(lookalike)
+    assert vid.identify(lookalike).name is None             # now it's known as "not you"
+    assert vid.identify(clip([0.95, -0.2, 0.2, 0])).name == "Vishnu"   # the real you still passes
 
 
 def test_bad_role_rejected(voices_dir):

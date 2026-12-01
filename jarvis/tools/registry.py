@@ -40,7 +40,7 @@ class Tool:
     description: str
     input_schema: dict[str, Any]
     tier: TierSpec
-    confirm: str | None = None
+    confirm: str | Callable[[dict[str, Any]], str] | None = None
     # Optional: args -> (approval key, what the user approves). One "yes" then covers every call with the
     # same key for the rest of the conversation, e.g. ("edit:E:/Projects/app", "Edit files in app").
     scope: Callable[[dict[str, Any]], tuple[str, str] | None] | None = None
@@ -56,7 +56,12 @@ class Tool:
 
     def describe(self, args: dict[str, Any]) -> str:
         """Human-readable sentence for the confirmation prompt."""
-        if self.confirm:
+        if callable(self.confirm):
+            try:
+                return self.confirm(args)
+            except Exception:
+                pass
+        elif self.confirm:
             try:
                 return self.confirm.format(**args)
             except (KeyError, IndexError, ValueError):

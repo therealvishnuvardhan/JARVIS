@@ -14,7 +14,15 @@ os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")  # Windows without
 os.environ.setdefault("HF_HUB_VERBOSITY", "error")
 
 # Words that help Whisper spell the names you'll say most.
-PROMPT = "Hey JARVIS. Antigravity, WhatsApp, Discord, Vercel, GitHub, Chrome, Spotify, YouTube."
+PROMPT = "Antigravity, WhatsApp, Discord, Vercel, GitHub, Chrome, Spotify, YouTube."
+_PROMPT_WORDS = {w.lower() for w in PROMPT.replace(",", " ").replace(".", " ").split()}
+
+
+def echoes_prompt(text: str) -> bool:
+    """On noise, Whisper sometimes just repeats its hint list back ("Antigravity, WhatsApp, Google…")."""
+    words = [w.strip(".,!?").lower() for w in text.split() if w.strip(".,!?")]
+    hits = sum(1 for w in words if w in _PROMPT_WORDS)
+    return hits >= 2 and hits >= len([w for w in words if w not in ("jarvis", "hey")]) * 0.5
 # Whisper sometimes "hears" these in silence or noise.
 HALLUCINATIONS = {"", "you", "thank you", "thank you.", "thanks for watching!", "thanks for watching.", "bye.", "."}
 
@@ -58,7 +66,7 @@ class Transcriber:
     def transcribe(self, audio: np.ndarray) -> str:
         segments = [s for s in self._run(audio) if s.no_speech_prob < 0.6]
         text = " ".join(s.text.strip() for s in segments).strip()
-        return "" if text.lower() in HALLUCINATIONS else text
+        return "" if text.lower() in HALLUCINATIONS or echoes_prompt(text) else text
 
 
 SILENCE_SAMPLES = 16_000

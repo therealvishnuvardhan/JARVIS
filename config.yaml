@@ -2,13 +2,14 @@
 
 assistant:
   name: JARVIS
-  user_title: sir          # how JARVIS addresses you ("sir", "boss", your name...)
-  user_name: ""            # optional, e.g. "Tony"
+  user_title: boss # how JARVIS addresses you ("sir", "boss", your name...)
+  user_name: Vishnu        # JARVIS calls you this
 
+  morning_briefing: false
 brain:
   # Hybrid brain: the fast model answers everything first and hands hard requests
   # (planning, coding, debugging, analysis, long multi-step tasks) to the smart model.
-  mode: auto               # auto = hybrid | fast = always fast model | smart = always smart model
+  mode: auto # auto = hybrid | fast = always fast model | smart = always smart model
   fast_model: claude-haiku-5-5
   fast_effort: low         # low = quickest replies
   smart_model: claude-opus-5-5
@@ -16,6 +17,7 @@ brain:
   max_tokens: 16000
   max_tool_steps: 15       # safety cap on tool calls per request
   web_search: true         # let JARVIS search the web (Anthropic server-side tool)
+  local_model: "qwen3:4b-instruct" # "switch to local mode": free, private model on this laptop (Ollama)
   refusal_fallback: true   # Opus only: retry on a fallback model if a request is declined
 
 voice:                     # used with: python -m jarvis --voice
@@ -25,26 +27,35 @@ voice:                     # used with: python -m jarvis --voice
   stt_model: large-v3-turbo  # Whisper on the GPU (about 1.6 GB, downloaded on first run)
   stt_device: auto         # auto | cuda | cpu
   stt_cpu_model: small.en  # used if the GPU isn't available
-  end_silence: 0.9         # seconds of silence that end your request
+  end_silence: 0.7 # seconds of silence that end your request
   max_request_seconds: 20
-  follow_up_seconds: 6     # after a reply, keep listening this long without the wake word
-  tts_voice: en-GB-RyanNeural  # try en-GB-ThomasNeural, en-IN-PrabhatNeural, en-US-GuyNeural
-  tts_rate: "+5%"
+  follow_up_seconds: 6 # after a reply, keep listening this long without the wake word
+  tts_engine: kokoro       # kokoro = local, natural, free voice | edge = Microsoft online voices
+  kokoro_voice: bm_george  # bm_george, bm_lewis, bm_daniel, bm_fable, or a blend: "bm_george:0.7,bm_lewis:0.3"
+  kokoro_speed: 1.0        # 0.9 = calmer, 1.1 = brisker
+  tts_voice: en-GB-RyanNeural  # (edge engine only)
+  tts_rate: "-2%"         # calm, measured
+  tts_pitch: "-3Hz"       # slightly deeper
+  tts_effect: false        # true adds a subtle "AI system" sheen
   clap_wake: true          # a double clap wakes JARVIS too
   clap_sensitivity: 1.0    # raise (1.5) if claps are missed, lower (0.7) if it wakes on other noises
   voice_id: true           # only obey enrolled voices:  python -m jarvis --enroll YourName
-  voice_id_threshold: 0.55 # voice match needed (0-1); --mic-test shows your scores
+  voice_id_threshold: 0.62 # voice match needed (0-1); --mic-test shows your scores
   strangers: ignore        # ignore | guest (unknown voices may use safe actions only)
 
+  barge_in: true
+  voice_id_method: raw
+  voice_id_margin: -1.0
 hud:                       # the sci-fi interface (Phase 4)
   enabled: true            # shown in voice mode; for typed mode use: python -m jarvis --hud
   theme: reactor           # reactor (blue arc reactor) | hologram (gold globe). Press T in the HUD to switch
   fullscreen: true
-  hide_when_idle: true     # minimise the HUD when JARVIS goes back to sleep
+  hide_when_idle: false # minimise the HUD when JARVIS goes back to sleep
   port: 8765
   hotkey: ctrl+alt+j       # wakes JARVIS from any app ("" to turn off)
-  weather_city: ""         # your city, e.g. Hyderabad, for the weather panel (free Open-Meteo, no key)
+  weather_city: "Mangaluru, IN"   # city, country code (Open-Meteo, free, no key)
 
+  focus_mode: true
 dev:                       # developer mode (Phase 5)
   projects_root: E:/Projects   # where "start a project on X" creates folders
   editor: antigravity      # antigravity | vscode | cursor, or any command on PATH
@@ -85,3 +96,32 @@ search_roots:
   - ~/Videos
   - ~/Music
   - E:/
+
+# Routines: "Hey JARVIS, work protocol" / "gaming mode" / "night mode". Edit freely, or ask JARVIS to.
+protocols:
+  work:
+    open: [Antigravity IDE, Chrome]
+    volume: 30
+    brightness: 80
+    lights: cyan
+  gaming:
+    close: [Antigravity IDE]
+    open: [Discord]
+    volume: 70
+    lights: red
+  focus:
+    close: [Discord, WhatsApp]
+    volume: 20
+    lights: blue
+  night:
+    volume: 15
+    brightness: 35
+    lights: warm
+
+home:                      # smart lights via Home Assistant: add HA_URL and HA_TOKEN to .env
+  lights: []               # e.g. [light.bedroom, light.desk_strip]
+
+food:
+  usual:                   # "order my usual": a Swiggy/Zomato restaurant or dish page
+    name: ""
+    url: ""

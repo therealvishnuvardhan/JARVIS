@@ -1,7 +1,8 @@
 """HUD server: serves the sci-fi interface and streams JARVIS's events to it over a WebSocket.
 
 Runs on its own thread and event loop (http://127.0.0.1:PORT). Everything emitted on the event bus is
-forwarded to every open HUD; a newly opened HUD first gets the current state replayed.
+forwarded to every open HUD; a newly opened HUD first gets the latest of each panel's data replayed.
+Background feeds (system, weather, schedule, deployments, news) each refresh on their own interval.
 """
 
 from __future__ import annotations
@@ -10,8 +11,6 @@ import asyncio
 import collections
 import json
 import logging
-import shutil
-import subprocess
 import threading
 import time
 from pathlib import Path
@@ -21,23 +20,29 @@ import psutil
 from aiohttp import WSMsgType, web
 
 from jarvis.events import bus
+from jarvis.hud import feeds
 
 log = logging.getLogger(__name__)
 STATIC = Path(__file__).parent / "static"
+LATEST_TYPES = {"state", "meter", "stats", "brain", "weather", "voice_id", "sysinfo", "schedule", "devops", "news",
+                "layout", "theme", "board", "stark_state", "hologram", "ghost", "molecule", "surface", "physics"}
 REPLAY_TYPES = {"tool", "tool_end", "notice"}  # recent activity a newly opened HUD should show
 
 
 class HudServer:
     def __init__(self, port: int = 8765, theme: str = "reactor", on_command: Callable[[dict], None] | None = None,
-                 config: dict[str, Any] | None = None, weather_city: str = "") -> None:
+                 config: dict[str, Any] | None = None, weather_city: str = "", news_region: str = "IN",
+                 feeds_enabled: bool = True) -> None:
         self.port, self.theme = port, theme
-        self.weather_city = weather_city
+        self.weather_city, self.news_region = weather_city, news_region
+        self.feeds_enabled = feeds_enabled
         self.on_command = on_command or (lambda msg: None)
         self.config = config or {}
         self._clients: set[web.WebSocketResponse] = set()
         self._loop: asyncio.AbstractEventLoop | None = None
-        self._latest: dict[str, dict] = {}            # last "state", "meter", "stats", "brain" events
+        self._latest: dict[str, dict] = {}
         self._history: collections.deque[dict] = collections.deque(maxlen=60)
+        self.awake = False
         self._ready = threading.Event()
 
     @property
@@ -50,9 +55,41 @@ class HudServer:
         threading.Thread(target=self._run, daemon=True, name="hud-server").start()
         self._ready.wait(10)
         bus.subscribe(self._on_event)
+        if not self.feeds_enabled:
+            return
         threading.Thread(target=self._stats_loop, daemon=True, name="hud-stats").start()
+        self._every(30, "sysinfo", feeds.sysinfo)
+        self._every(120, "schedule", feeds.schedule)
+        self._every(120, "devops", feeds.devops)
+        self._every(1200, "news", lambda: {"items": feeds.news(self.news_region)})
         if self.weather_city:
-            threading.Thread(target=self._weather_loop, daemon=True, name="hud-weather").start()
+            place: dict[str, Any] = {}
+
+            def weather() -> dict | None:
+                if "p" not in place:
+                    place["p"] = feeds.geocode(self.weather_city)
+                return feeds.weather(*place["p"]) if place["p"] else None
+            self._every(900, "weather", weather)
+
+    def _every(self, seconds: float, event: str, fn: Callable[[], dict | None]) -> None:
+        def loop() -> None:
+            while True:
+                try:
+                    data = fn()
+                    if data is not None:
+                        bus.emit(event, **data)
+                except Exception as e:
+                    log.info("HUD feed %s unavailable: %s", event, e)
+                    time.sleep(min(60, seconds))
+                    continue
+                time.sleep(seconds)
+        threading.Thread(target=loop, daemon=True, name=f"hud-{event}").start()
+
+    def refresh(self, event: str) -> None:
+        """Fetch one feed now (e.g. schedule right after a meeting is created)."""
+        fn = {"schedule": feeds.schedule, "devops": feeds.devops}.get(event)
+        if fn:
+            threading.Thread(target=lambda: (d := fn()) and bus.emit(event, **d), daemon=True).start()
 
     def _run(self) -> None:
         self._loop = asyncio.new_event_loop()
@@ -81,7 +118,9 @@ class HudServer:
         ws = web.WebSocketResponse(heartbeat=20)
         await ws.prepare(request)
         self._clients.add(ws)
-        await ws.send_json({"type": "hello", "theme": self.theme, "config": self.config})
+        build = int(max(p.stat().st_mtime for p in STATIC.rglob("*") if p.is_file()))
+        await ws.send_json({"type": "hello", "theme": self.theme, "config": self.config, "build": build,
+                            "awake": self.awake})
         for ev in list(self._latest.values()) + list(self._history):
             await ws.send_json(ev)
         try:
@@ -96,10 +135,22 @@ class HudServer:
         return ws
 
     def _on_event(self, event: dict) -> None:
-        if event["type"] in ("state", "meter", "stats", "brain", "weather", "voice_id"):
+        # Remember whether JARVIS is awake, so a page that (re)loads while it's awake shows itself at once
+        # instead of waiting in the dark for a wake signal it already missed.
+        if event["type"] in ("wake", "alert", "document", "workspace_open") or (event["type"] == "ghost"
+                                                                           and event.get("active")) or (event["type"] == "board"
+                                                                           and event.get("op") == "open"):
+            self.awake = True
+        elif event["type"] in ("sleep", "shutdown"):
+            self.awake = False
+        if event["type"] in LATEST_TYPES:
             self._latest[event["type"]] = event
         elif event["type"] in REPLAY_TYPES:
             self._history.append(event)
+        if event["type"] == "tool_end" and event.get("name") in ("schedule_meeting", "add_task", "complete_task"):
+            self.refresh("schedule")
+        if event["type"] == "tool_end" and event.get("name") == "vercel_rollback":
+            self.refresh("devops")
         if self._loop and self._clients:
             asyncio.run_coroutine_threadsafe(self._broadcast(event), self._loop)
 
@@ -110,12 +161,13 @@ class HudServer:
             except Exception:
                 self._clients.discard(ws)
 
-    # ------------------------------------------------------------ system stats
+    # ------------------------------------------------------------ live system stats (every 2 s)
 
     def _stats_loop(self) -> None:
-        last_net = psutil.net_io_counters()
-        last_t = time.monotonic()
+        sampler = feeds.ProcSampler()
+        last_net, last_t = psutil.net_io_counters(), time.monotonic()
         gpu: dict[str, Any] = {}
+        procs: list[dict] = []
         n = 0
         while True:
             time.sleep(2)
@@ -123,87 +175,40 @@ class HudServer:
                 now = time.monotonic()
                 net = psutil.net_io_counters()
                 dt = max(now - last_t, 0.1)
-                down = (net.bytes_recv - last_net.bytes_recv) / dt
-                up = (net.bytes_sent - last_net.bytes_sent) / dt
+                down, up = (net.bytes_recv - last_net.bytes_recv) / dt, (net.bytes_sent - last_net.bytes_sent) / dt
                 last_net, last_t = net, now
-                if n % 3 == 0:
-                    gpu = _gpu_stats()
+                if n % 2 == 0:
+                    gpu = feeds.gpu_stats()
+                    procs = sampler.top(5)
                 n += 1
+                read, write = sampler.disk_io()
                 bat = psutil.sensors_battery()
+                vm, sw = psutil.virtual_memory(), psutil.swap_memory()
                 disks = []
                 for part in psutil.disk_partitions(all=False):
                     if "cdrom" in part.opts or not part.fstype:
                         continue
                     try:
                         u = psutil.disk_usage(part.mountpoint)
-                        disks.append({"name": part.device[:2], "pct": u.percent, "free_gb": round(u.free / 1e9)})
+                        disks.append({"name": part.device[:2], "pct": u.percent, "free_gb": round(u.free / 1e9),
+                                      "total_gb": round(u.total / 1e9)})
                     except OSError:
                         pass
                 bus.emit("stats",
-                         cpu=psutil.cpu_percent(), ram=psutil.virtual_memory().percent,
-                         ram_used_gb=round(psutil.virtual_memory().used / 1e9, 1),
-                         battery=None if bat is None else {"pct": round(bat.percent), "plugged": bat.power_plugged},
-                         disks=disks, net_down=down, net_up=up, gpu=gpu,
-                         uptime=int(time.time() - psutil.boot_time()), procs=len(psutil.pids()))
+                         cpu=psutil.cpu_percent(), per_core=psutil.cpu_percent(percpu=True),
+                         ram=vm.percent, ram_used_gb=round(vm.used / 1e9, 1), ram_total_gb=round(vm.total / 1e9, 1),
+                         swap=sw.percent,
+                         battery=None if bat is None else {
+                             "pct": round(bat.percent), "plugged": bat.power_plugged,
+                             "mins_left": None if bat.secsleft in (psutil.POWER_TIME_UNLIMITED, psutil.POWER_TIME_UNKNOWN)
+                             else int(bat.secsleft / 60)},
+                         disks=disks, disk_read=read, disk_write=write, net_down=down, net_up=up,
+                         net_total_down_gb=round(net.bytes_recv / 1e9, 2), net_total_up_gb=round(net.bytes_sent / 1e9, 2),
+                         gpu=gpu, procs=procs, uptime=int(time.time() - psutil.boot_time()), nprocs=len(psutil.pids()))
             except Exception:
                 log.exception("stats failed")
 
 
-    # ------------------------------------------------------------ weather (Open-Meteo: free, no key)
-
-    def _weather_loop(self) -> None:
-        place = None
-        while True:
-            try:
-                if place is None:
-                    place = _geocode(self.weather_city)
-                if place:
-                    bus.emit("weather", **_forecast(*place))
-            except Exception as e:
-                log.info("weather unavailable: %s", e)
-            time.sleep(900)
-
-
-def _get_json(url: str) -> Any:
-    import urllib.request
-    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "jarvis-hud"}), timeout=10) as r:
-        return json.loads(r.read().decode())
-
-
-def _geocode(city: str) -> tuple[float, float, str] | None:
-    from urllib.parse import quote
-    res = (_get_json(f"https://geocoding-api.open-meteo.com/v1/search?count=1&name={quote(city)}").get("results") or [None])[0]
-    return (res["latitude"], res["longitude"], res["name"]) if res else None
-
-
-WMO = {0: "Clear", 1: "Mostly clear", 2: "Partly cloudy", 3: "Overcast", 45: "Fog", 48: "Fog", 51: "Light drizzle",
-       53: "Drizzle", 55: "Heavy drizzle", 61: "Light rain", 63: "Rain", 65: "Heavy rain", 71: "Light snow", 73: "Snow",
-       75: "Heavy snow", 80: "Showers", 81: "Showers", 82: "Heavy showers", 95: "Thunderstorm", 96: "Thunderstorm", 99: "Thunderstorm"}
-
-
-def _forecast(lat: float, lon: float, name: str) -> dict[str, Any]:
-    d = _get_json(f"https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}&timezone=auto&forecast_days=2"
-                  "&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code"
-                  "&daily=temperature_2m_max,temperature_2m_min,sunrise,sunset,weather_code")
-    c, day = d["current"], d["daily"]
-    return {"city": name, "temp": c["temperature_2m"], "feels": c["apparent_temperature"],
-            "humidity": c["relative_humidity_2m"], "wind": c["wind_speed_10m"], "condition": WMO.get(c["weather_code"], "—"),
-            "hi": day["temperature_2m_max"][0], "lo": day["temperature_2m_min"][0],
-            "sunrise": day["sunrise"][0][-5:], "sunset": day["sunset"][0][-5:],
-            "t_hi": day["temperature_2m_max"][1], "t_lo": day["temperature_2m_min"][1],
-            "t_condition": WMO.get(day["weather_code"][1], "—")}
-
-
-def _gpu_stats() -> dict[str, Any]:
-    exe = shutil.which("nvidia-smi")
-    if not exe:
-        return {}
-    try:
-        out = subprocess.run([exe, "--query-gpu=name,utilization.gpu,memory.used,memory.total,temperature.gpu",
-                              "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=3,
-                             creationflags=subprocess.CREATE_NO_WINDOW).stdout.strip().splitlines()[0]
-        name, util, used, total, temp = [x.strip() for x in out.split(",")]
-        return {"name": name.replace("NVIDIA GeForce ", ""), "util": float(util),
-                "mem_pct": round(100 * float(used) / float(total)), "temp": float(temp)}
-    except Exception:
-        return {}
+# Kept for anything importing the old names.
+_geocode = feeds.geocode
+_get_json = feeds.get_json

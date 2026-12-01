@@ -1,0 +1,11 @@
+{
+  "name": "jarvis-whatsapp-bridge",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Links JARVIS to the owner's WhatsApp 'Message yourself' chat",
+  "main": "bridge.mjs",
+  "dependencies": {
+    "@whiskeysockets/baileys": "7.0.0-rc14",
+    "pino": "10.4.0"
+  }
+}

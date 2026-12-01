@@ -28,6 +28,7 @@ SCOPES = [
     "https://www.googleapis.com/auth/gmail.send",
     "https://www.googleapis.com/auth/calendar.events",
     "https://www.googleapis.com/auth/contacts.readonly",
+    "https://www.googleapis.com/auth/tasks",
 ]
 NOT_CONNECTED = ("Google isn't connected yet. Run this once in a terminal: "
                  "E:\\JARVIS\\.venv\\Scripts\\python -m jarvis --google-login")
@@ -57,7 +58,7 @@ def _creds():
 
 def service(name: str):
     from googleapiclient.discovery import build
-    versions = {"gmail": "v1", "calendar": "v3", "people": "v1"}
+    versions = {"gmail": "v1", "calendar": "v3", "people": "v1", "tasks": "v1"}
     if name not in _services:
         _services[name] = build(name, versions[name], credentials=_creds(), cache_discovery=False)
     return _services[name]
@@ -170,6 +171,36 @@ def create_event(title: str, start: datetime, minutes: int, attendees: list[str]
                                                     "conferenceSolutionKey": {"type": "hangoutsMeet"}}}
     return service("calendar").events().insert(calendarId="primary", body=body, conferenceDataVersion=1 if meet else 0,
                                                sendUpdates="all" if attendees else "none").execute()
+
+
+# ---------------------------------------------------------------- Tasks
+
+def list_tasks(limit: int = 20) -> list[dict[str, str]]:
+    """Open tasks from the default list, soonest due first."""
+    items = service("tasks").tasks().list(tasklist="@default", showCompleted=False, maxResults=limit).execute().get("items", [])
+    out = [{"id": t["id"], "title": t.get("title", ""), "due": (t.get("due") or "")[:10], "notes": t.get("notes", "")}
+           for t in items if t.get("title")]
+    return sorted(out, key=lambda t: t["due"] or "9999")
+
+
+def add_task(title: str, due: str = "", notes: str = "") -> dict:
+    body: dict[str, Any] = {"title": title, "notes": notes}
+    if due:
+        body["due"] = f"{due[:10]}T00:00:00.000Z"
+    return service("tasks").tasks().insert(tasklist="@default", body=body).execute()
+
+
+def complete_task(task_id: str) -> dict:
+    return service("tasks").tasks().patch(tasklist="@default", task=task_id, body={"status": "completed"}).execute()
+
+
+def unread_count() -> int:
+    lbl = service("gmail").users().labels().get(userId="me", id="INBOX").execute()
+    return int(lbl.get("messagesUnread", 0))
+
+
+def connected() -> bool:
+    return TOKEN.exists()
 
 
 # ---------------------------------------------------------------- Contacts

@@ -12,7 +12,7 @@ from dotenv import load_dotenv
 ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT / "data"
 
-MODES = ("auto", "fast", "smart")
+MODES = ("auto", "fast", "smart", "local")
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 
 
@@ -21,6 +21,15 @@ class Config:
     assistant_name: str = "JARVIS"
     user_title: str = "sir"
     user_name: str = ""
+    morning_briefing: bool = False          # automatic briefing on the first wake of the day (off: ask for it)
+    whatsapp_remote: bool = True            # chat with JARVIS from your phone (after --whatsapp-link)
+
+    @property
+    def address(self) -> str:
+        """How JARVIS addresses the user: what they asked to be called ("boss"), else their name, else "sir"."""
+        if self.user_title and self.user_title.lower() != "sir":
+            return self.user_title
+        return self.user_name or self.user_title or "sir"
     # Hybrid brain: the fast model answers first and hands hard requests to the smart model.
     mode: str = "auto"                      # auto | fast (always fast model) | smart (always smart model)
     fast_model: str = "claude-haiku-5-5"
@@ -32,12 +41,17 @@ class Config:
     web_search: bool = True
     refusal_fallback: bool = True
     credit_usd: float = 0.0                 # API credit you bought, to show what's left (0 = don't show)
+    local_model: str = "qwen3:4b"           # Ollama model for "local mode" (free, on this laptop)
+    local_url: str = "http://127.0.0.1:11434"
     apps: dict[str, str] = field(default_factory=dict)
     search_roots: list[str] = field(default_factory=list)
     voice: dict[str, Any] = field(default_factory=lambda: dict(VOICE_DEFAULTS))
     hud: dict[str, Any] = field(default_factory=lambda: dict(HUD_DEFAULTS))
     dev: dict[str, Any] = field(default_factory=lambda: dict(DEV_DEFAULTS))
     devops: dict[str, Any] = field(default_factory=lambda: dict(DEVOPS_DEFAULTS))
+    protocols: dict[str, Any] = field(default_factory=dict)   # "work protocol" etc.
+    home: dict[str, Any] = field(default_factory=dict)        # Home Assistant light entities
+    food: dict[str, Any] = field(default_factory=dict)        # your usual order
     comms: dict[str, Any] = field(default_factory=lambda: dict(COMMS_DEFAULTS))
 
 
@@ -61,6 +75,7 @@ HUD_DEFAULTS: dict[str, Any] = {
     "port": 8765,
     "hotkey": "ctrl+alt+j",   # wakes JARVIS from anywhere ("" to turn off)
     "weather_city": "",       # e.g. "Hyderabad": shows the weather panel (Open-Meteo, free, no key)
+    "focus_mode": True,       # in a meeting / game / fullscreen video: answer by voice only, no HUD
 }
 
 DEV_DEFAULTS: dict[str, Any] = {
@@ -80,12 +95,20 @@ VOICE_DEFAULTS: dict[str, Any] = {
     "end_silence": 0.9,              # seconds of silence that end your request
     "max_request_seconds": 20,
     "follow_up_seconds": 6,          # keep listening this long after a reply, without the wake word
+    "tts_engine": "kokoro",          # kokoro = local, natural, free | edge = Microsoft online voices
+    "kokoro_voice": "bm_george",     # bm_george, bm_lewis, bm_daniel, bm_fable, or a blend "bm_george:0.7,bm_lewis:0.3"
+    "kokoro_speed": 1.0,
     "tts_voice": "en-GB-RyanNeural",
-    "tts_rate": "+5%",
+    "tts_rate": "-2%",                # calm, measured delivery
+    "tts_pitch": "-3Hz",               # slightly deeper
+    "tts_effect": False,               # subtle 'AI system' sheen on the voice
     "clap_wake": True,               # a double clap wakes JARVIS too
     "clap_sensitivity": 1.0,         # higher = quieter claps count (and more false wakes)
     "voice_id": True,                # only obey enrolled voices (once at least one is enrolled)
-    "voice_id_threshold": 0.55,      # 0-1 voice match needed; --mic-test shows your scores
+    "voice_id_threshold": 0.6,       # 0-1 voice match needed; --mic-test shows your scores
+    "voice_id_margin": 0.02,         # you must match yourself this much better than "other voices" (lower if refused)
+    "barge_in": True,                # say "Hey Jarvis" while it talks to interrupt it
+    "gestures": False,               # open palm to the webcam wakes JARVIS (uses the camera)
     "strangers": "ignore",           # ignore | guest (unknown voices may use safe actions only)
 }
 
@@ -102,6 +125,8 @@ def load_config(path: Path | None = None) -> Config:
         assistant_name=a.get("name", d.assistant_name),
         user_title=a.get("user_title", d.user_title),
         user_name=a.get("user_name", d.user_name) or "",
+        morning_briefing=bool(a.get("morning_briefing", d.morning_briefing)),
+        whatsapp_remote=bool(a.get("whatsapp_remote", d.whatsapp_remote)),
         mode=mode if mode in MODES else d.mode,
         fast_model=b.get("fast_model", d.fast_model),
         fast_effort=b.get("fast_effort", d.fast_effort),
@@ -111,6 +136,8 @@ def load_config(path: Path | None = None) -> Config:
         max_tool_steps=int(b.get("max_tool_steps", d.max_tool_steps)),
         web_search=bool(b.get("web_search", d.web_search)),
         refusal_fallback=bool(b.get("refusal_fallback", d.refusal_fallback)),
+        local_model=str(b.get("local_model", d.local_model)),
+        local_url=str(b.get("local_url", d.local_url)),
         credit_usd=float((raw.get("billing") or {}).get("credit_usd", d.credit_usd) or 0),
         apps={str(k).lower(): str(v) for k, v in (raw.get("apps") or {}).items()},
         search_roots=[str(p) for p in (raw.get("search_roots") or [])],
@@ -118,5 +145,8 @@ def load_config(path: Path | None = None) -> Config:
         hud={**HUD_DEFAULTS, **(raw.get("hud") or {})},
         dev={**DEV_DEFAULTS, **(raw.get("dev") or {})},
         devops={**DEVOPS_DEFAULTS, **(raw.get("devops") or {})},
+        protocols={str(k).lower(): v for k, v in (raw.get("protocols") or {}).items()},
+        home=dict(raw.get("home") or {}),
+        food=dict(raw.get("food") or {}),
         comms={**COMMS_DEFAULTS, **(raw.get("comms") or {})},
     )

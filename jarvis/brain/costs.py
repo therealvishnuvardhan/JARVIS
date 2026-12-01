@@ -27,6 +27,8 @@ NAMES = {"claude-opus-5-5": "Opus 5.5", "claude-sonnet-5-5": "Sonnet 5.5", "clau
 
 
 def display_name(model: str) -> str:
+    if model.startswith("local:"):
+        return "Local " + model.split(":", 1)[1]
     return NAMES.get(model, model)
 
 
@@ -36,6 +38,8 @@ def _n(usage: Any, attr: str) -> int:
 
 def call_cost(model: str, usage: Any) -> float | None:
     """Cost in USD of one API call, or None if the model's price isn't known."""
+    if model.startswith("local:"):
+        return 0.0  # runs on this laptop: free
     if usage is None or model not in PRICES:
         return None
     fresh, written, read = _n(usage, "input_tokens"), _n(usage, "cache_creation_input_tokens"), _n(usage, "cache_read_input_tokens")

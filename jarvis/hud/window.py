@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import shutil
 import subprocess
 import threading
@@ -46,10 +47,54 @@ def _find_window(include_hidden: bool = False) -> int | None:
     return found[0] if found else None
 
 
+MEETING_TITLE = re.compile(r"zoom meeting|zoom webinar|microsoft teams.*(meeting|call)|(meeting|call).*microsoft teams|"
+                           r"^meet [-–]|google meet|webex|discord.*(voice|call|stage)|skype.*call", re.I)
+
+
+def user_busy() -> str | None:
+    """'meeting' or 'fullscreen' when the user is in a call, a game or a fullscreen video; else None.
+    JARVIS then answers by voice only and keeps the HUD out of the way."""
+    import win32api
+    import win32gui
+    try:
+        hwnd = win32gui.GetForegroundWindow()
+        if not hwnd or hwnd == _find_window(include_hidden=True):
+            return None
+        title = win32gui.GetWindowText(hwnd)
+        if win32gui.GetClassName(hwnd) in ("Progman", "WorkerW", "Shell_TrayWnd", "Windows.UI.Core.CoreWindow"):
+            return None
+        if MEETING_TITLE.search(title):
+            return "meeting"
+        l, t, r, b = win32gui.GetWindowRect(hwnd)
+        mon = win32api.GetMonitorInfo(win32api.MonitorFromWindow(hwnd))["Monitor"]
+        if l <= mon[0] and t <= mon[1] and r >= mon[2] and b >= mon[3]:
+            return "fullscreen"
+    except Exception:
+        return None
+    return None
+
+
 class HudWindow:
     def __init__(self, url: str, fullscreen: bool = True) -> None:
         self.url, self.fullscreen = url, fullscreen
         self._lock = threading.Lock()
+
+    @staticmethod
+    def close_stale() -> int:
+        """Close HUD browser windows left over from an earlier run (they'd keep showing the old page)."""
+        import psutil
+        profile = str(DATA_DIR / "hud-browser").lower()
+        killed = 0
+        for p in psutil.process_iter(["name", "cmdline"]):
+            try:
+                if (p.info["name"] or "").lower() == "msedge.exe" and profile in " ".join(p.info["cmdline"] or []).lower():
+                    p.kill()
+                    killed += 1
+            except (psutil.NoSuchProcess, psutil.AccessDenied):
+                pass
+        if killed:
+            time.sleep(1.0)
+        return killed
 
     def open(self) -> None:
         """Start the HUD window (if it isn't already open)."""
@@ -61,8 +106,12 @@ class HudWindow:
             webbrowser.open(self.url)
             return
         args = [edge, f"--app={self.url}", f"--user-data-dir={DATA_DIR / 'hud-browser'}", "--no-first-run",
-                "--no-default-browser-check", "--disable-features=Translate,msEdgeSidebarV2",
-                "--autoplay-policy=no-user-gesture-required"]
+                "--no-default-browser-check", "--disable-features=Translate,msEdgeSidebarV2,CalculateNativeWinOcclusion",
+                "--autoplay-policy=no-user-gesture-required",
+                # Keep the HUD rendering while it's hidden, so it appears instantly instead of flashing grey
+                # while Edge wakes a suspended page back up.
+                "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding",
+                "--disable-background-timer-throttling"]
         if self.fullscreen:
             args.append("--start-fullscreen")
         subprocess.Popen(args, creationflags=subprocess.DETACHED_PROCESS)

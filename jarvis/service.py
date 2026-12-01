@@ -87,6 +87,15 @@ def uninstall() -> bool:
     return False
 
 
+def restart_later(delay: float = 5.0) -> None:
+    """Start a fresh background JARVIS after `delay` seconds (the current one quits in the meantime)."""
+    code = (f"import time, subprocess; time.sleep({delay}); "
+            f"subprocess.Popen([r'{_pythonw()}', '-m', 'jarvis', '--background'], cwd=r'{ROOT}', "
+            f"creationflags=0x00000008 | 0x00000200, close_fds=True)")
+    subprocess.Popen([str(_pythonw()), "-c", code], cwd=str(ROOT),
+                     creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP, close_fds=True)
+
+
 def start_background() -> None:
     subprocess.Popen([str(_pythonw()), "-m", "jarvis", "--background"], cwd=str(ROOT),
                      creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP, close_fds=True)
@@ -112,8 +121,11 @@ class Tray:
     """The icon by the clock. Wake, pause the mic, open the log, quit."""
 
     def __init__(self, on_wake: Callable[[], None], on_quit: Callable[[], None],
-                 on_pause: Callable[[bool], None] | None = None) -> None:
+                 on_pause: Callable[[bool], None] | None = None,
+                 toggles: list[tuple[str, Callable[[], bool], Callable[[bool], None]]] | None = None) -> None:
+        """toggles: extra on/off menu items as (label, is_on, set_on)."""
         self.on_wake, self.on_quit, self.on_pause = on_wake, on_quit, on_pause
+        self.toggles = toggles or []
         self.paused = False
         self.icon = None
 
@@ -128,9 +140,12 @@ class Tray:
             icon.icon = _icon_image(self.paused)
             icon.title = "J.A.R.V.I.S. (listening paused)" if self.paused else "J.A.R.V.I.S."
 
+        extra = [Item(label, (lambda s, g: lambda icon, item: s(not g()))(set_on, is_on),
+                      checked=(lambda g: lambda item: g())(is_on)) for label, is_on, set_on in self.toggles]
         menu = Menu(
             Item("Wake JARVIS", lambda icon, item: self.on_wake(), default=True),
             Item("Pause listening", toggle_pause, checked=lambda item: self.paused),
+            *extra,
             Menu.SEPARATOR,
             Item("Open log", lambda icon, item: os.startfile(DATA_DIR / "logs" / "jarvis.log")),
             Item("Settings (config.yaml)", lambda icon, item: os.startfile(ROOT / "config.yaml")),

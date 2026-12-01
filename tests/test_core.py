@@ -206,6 +206,14 @@ def test_plain_reply_streams_text():
     assert "fallbacks" not in req and "betas" not in req  # Haiku has no server-side fallback
 
 
+def test_empty_reply_recovers_in_a_fresh_conversation():
+    agent, client, calls, out = make_agent([msg(text("Earlier answer.")), msg(), msg(text("Hmm, honestly it's great."))], Tier.SAFE)
+    agent.ask("earlier question")
+    assert agent.ask("how is the movie?") == "Hmm, honestly it's great."   # 2nd call came back empty: retried
+    retry = client.requests[2]["messages"]
+    assert len(retry) == 1 and "how is the movie?" in retry[0]["content"]   # clean conversation, same question
+
+
 def test_tool_call_runs_and_result_is_sent_back():
     turns = [msg(text("On it."), tool_use("t1", "set_level", {"level": 3}), stop="tool_use"),
              msg(text("Done."))]

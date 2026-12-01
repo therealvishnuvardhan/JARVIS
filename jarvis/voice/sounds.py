@@ -23,6 +23,11 @@ SLEEP = _tone([660, 440], 0.09)
 
 
 def play(sound: np.ndarray, wait: bool = True) -> None:
-    sd.play(sound, RATE)
-    if wait:
-        sd.wait()
+    from jarvis.voice.audiodev import AUDIO_LOCK
+    try:
+        with AUDIO_LOCK:   # not while the audio device is switching
+            sd.play(sound, RATE)
+        if wait:
+            sd.wait()
+    except Exception:
+        pass   # a chime is never worth crashing over

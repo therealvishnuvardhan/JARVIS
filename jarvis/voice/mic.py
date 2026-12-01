@@ -18,9 +18,22 @@ class Microphone:
         self.gain = gain  # software boost for quiet laptop mics
         self.device = device
         self.on_level = None  # optional callback(rms 0-1)
+        self._stream = None
+        self.reopen_audio()
+
+    def reopen_audio(self) -> None:
+        """(Re)open the input stream, e.g. on the new default mic after a headset is plugged in."""
         self._stream = sd.RawInputStream(samplerate=SAMPLE_RATE, channels=1, dtype="int16",
-                                         blocksize=CHUNK, callback=self._callback, device=device)
+                                         blocksize=CHUNK, callback=self._callback, device=self.device)
         self._stream.start()
+
+    def close_audio(self) -> None:
+        if self._stream is not None:
+            try:
+                self._stream.stop()
+                self._stream.close()
+            finally:
+                self._stream = None
 
     def _callback(self, data, frames, time_info, status) -> None:  # runs on the audio thread
         if self.paused:
@@ -35,8 +48,14 @@ class Microphone:
         except queue.Full:
             pass
 
+    def unread(self, chunks: list[np.ndarray]) -> None:
+        """Put audio back to be read again first (e.g. the start of what the user said while interrupting)."""
+        self._back = list(chunks) + getattr(self, "_back", [])
+
     def read(self, timeout: float = 1.0) -> np.ndarray | None:
         """The next 80 ms chunk, or None if none arrived in time."""
+        if getattr(self, "_back", None):
+            return self._back.pop(0)
         try:
             return self._q.get(timeout=timeout)
         except queue.Empty:
@@ -44,6 +63,7 @@ class Microphone:
 
     def drain(self) -> None:
         """Throw away buffered audio (for example JARVIS's own voice from the speakers)."""
+        self._back = []
         while True:
             try:
                 self._q.get_nowait()
@@ -51,5 +71,4 @@ class Microphone:
                 return
 
     def close(self) -> None:
-        self._stream.stop()
-        self._stream.close()
+        self.close_audio()
