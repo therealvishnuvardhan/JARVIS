@@ -109,3 +109,80 @@ def test_ignore_marker_is_never_spoken():
     f = SelfTalkFilter()
     out = "".join(f.feed(c) for c in ["[Note] ", "Tomorrow looks cloudy."]) + f.flush()
     assert "Tomorrow looks cloudy." in out and not IGNORED.is_set()
+
+
+def test_own_echo_is_recognised_and_stripped():
+    from jarvis.voice.session import is_echo, strip_echo
+    said = ["Stark mode's off, boss. Camera released.", "Shall I go ahead?"]
+    assert is_echo("Start mode is off.", said)                 # misheard + contraction
+    assert is_echo("Slack modes off-boss, camera released.", said)
+    assert is_echo("Go ahead.", said)
+    assert not is_echo("Open YouTube and play some music", said)
+    assert not is_echo("Turn on Stark mode again", said)       # the user reusing a couple of JARVIS's words
+    assert strip_echo("Stark mode's off, boss. Open YouTube and play music.", said) == "Open YouTube and play music"
+    assert strip_echo("Start mode is off.", said) == ""
+
+
+def test_jarvis_never_uses_a_virtual_cable_for_itself(monkeypatch):
+    from jarvis.voice import audiodev
+    for name in ("CABLE Input (VB-Audio Virtual Cable)", "CABLE Output (VB-Audio Virtual Cable)", "VoiceMeeter Input",
+                 "Stereo Mix (Realtek)"):
+        assert audiodev.VIRTUAL.search(name), name
+    for name in ("Speakers (2- Realtek(R) Audio)", "Microphone Array (2- Realtek(R) Audio)", "Headphones (Airbass)"):
+        assert not audiodev.VIRTUAL.search(name), name
+    devices = [{"name": "CABLE Input (VB-Audio Virtual C", "max_output_channels": 2, "max_input_channels": 0, "hostapi": 0},
+               {"name": "Speakers (2- Realtek(R) Audio)", "max_output_channels": 2, "max_input_channels": 0, "hostapi": 0}]
+    monkeypatch.setattr(audiodev.sd, "query_devices", lambda i=None, kind=None: devices[0] if kind else devices)
+    monkeypatch.setattr(audiodev.sd, "query_hostapis", lambda: [{"name": "MME"}])
+    monkeypatch.setattr(audiodev, "real_endpoint", lambda flow: ("id", "Speakers (2- Realtek(R) Audio)"))
+    assert audiodev.pick_output() == 1   # default is the cable -> JARVIS picks the real speakers
+
+
+def test_confirmation_answers_yes_no_or_correction():
+    from jarvis.voice.session import answer_kind
+    for t in ["Yes", "Yeah go ahead", "Sure", "Okay do it", "Yes please call her"]:
+        assert answer_kind(t) == "yes", t
+    for t in ["No", "Nope", "No, cancel"]:
+        assert answer_kind(t) == "no", t
+    for t in ["Not Popeye", "Yeah, so it's not Popeye, it's PAPAI", "I said Papai", "Call Chinmay instead",
+              "Actually make it a video call"]:
+        assert answer_kind(t) == "other", t   # a correction: handed back to JARVIS, never taken as a yes
+    assert answer_kind("") == ""
+
+
+def test_real_answers_are_not_mistaken_for_echo():
+    from jarvis.voice.session import is_echo
+    q = ["Call Mumma on WhatsApp as your AI assistant and ask her for the DBMS notes. Shall I go ahead?"]
+    assert not is_echo("No, no, no.", q)                 # was dropped as "echo" before
+    assert not is_echo("No.", q)
+    assert not is_echo("Yes, go ahead and call.", q)      # shares words with the question, but it's the user
+    assert is_echo("Shall I go ahead?", q)               # the question itself coming back is echo
+
+
+def test_confirmation_flow_with_noise_then_yes_and_tap(monkeypatch):
+    import types
+    from jarvis.voice.session import Voice
+
+    class Match:
+        def __init__(self, ok): self.checked, self.name, self.role, self.score = True, ("Vishnu" if ok else None), ("owner" if ok else None), (0.86 if ok else 0.53)
+
+    def run(answers):
+        it = iter(answers)
+        v = types.SimpleNamespace(confirming=False, last_reply="", was_injected=False, last_audio=None,
+                                  speaker=types.SimpleNamespace(recent=[]), console=types.SimpleNamespace(print=lambda *a, **k: None))
+        v.finish_speaking = lambda: None
+        v.say = lambda t: None
+
+        def hear(start_timeout, answer=False):
+            text, ok, tapped = next(it, ("", True, False))
+            v.last_audio, v.was_injected = (None if tapped else object()), tapped
+            v._ok = ok
+            return text
+        v.hear = hear
+        v.vid = types.SimpleNamespace(enabled=True, identify=lambda audio: Match(v._ok))
+        return Voice.confirm(v, "Call Mumma")
+    # a YouTube outro from Chrome (not your voice) is ignored, then your "yes" counts
+    assert run([("And I'll see you next time.", False, False), ("Yes, go ahead and call.", True, False)]) is True
+    assert run([("no", True, True)]) is False            # tapped NO on the HUD
+    assert run([("yes", True, True)]) is True            # tapped YES on the HUD
+    assert run([("", True, False), ("", True, False), ("", True, False)]) is False   # silence: gives up politely

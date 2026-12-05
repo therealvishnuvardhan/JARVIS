@@ -105,7 +105,9 @@ VOICE_DEFAULTS: dict[str, Any] = {
     "clap_wake": True,               # a double clap wakes JARVIS too
     "clap_sensitivity": 1.0,         # higher = quieter claps count (and more false wakes)
     "voice_id": True,                # only obey enrolled voices (once at least one is enrolled)
-    "voice_id_threshold": 0.6,       # 0-1 voice match needed; --mic-test shows your scores
+    "voice_id_model": "campplus",    # campplus (tells voices apart far better) | wespeaker (the old one)
+    "echo_cancel": True,             # remove JARVIS's own voice + steady background noise from the mic
+    "voice_id_threshold": 0.6,       # old (wespeaker) model only; campplus calibrates itself when you enroll
     "voice_id_margin": 0.02,         # you must match yourself this much better than "other voices" (lower if refused)
     "barge_in": True,                # say "Hey Jarvis" while it talks to interrupt it
     "gestures": False,               # open palm to the webcam wakes JARVIS (uses the camera)

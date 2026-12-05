@@ -35,8 +35,9 @@ class Recorder:
         self.end_silence = end_silence
         self.max_seconds = max_seconds
 
-    def record(self, mic: Microphone, start_timeout: float = 5.0) -> np.ndarray | None:
-        """Float32 audio of one utterance, or None if nobody spoke within start_timeout seconds."""
+    def record(self, mic: Microphone, start_timeout: float = 5.0, interrupt=None) -> np.ndarray | None:
+        """Float32 audio of one utterance, or None if nobody spoke within start_timeout seconds (or interrupt()
+        turned true before they started, e.g. the user tapped a choice on the HUD)."""
         self.vad.reset_states()
         preroll: collections.deque[np.ndarray] = collections.deque(maxlen=4)  # keep 0.3 s before speech
         frames: list[np.ndarray] = []
@@ -48,6 +49,8 @@ class Recorder:
             if chunk is None:
                 continue
             is_speech = self.vad.predict(chunk, frame_size=640) >= self.speech_threshold
+            if not started and interrupt is not None and interrupt():
+                return None
             if not started:
                 preroll.append(chunk)
                 if is_speech:

@@ -35,16 +35,67 @@ def _resolve(who: str, need: str) -> tuple[K.Contact | None, str]:
     if need == "phone" and re.fullmatch(r"[+\d][\d\s\-()]{6,}", who):
         return K.Contact(who, phone=who), ""
     matches = [c for c in K.find_local(who) if getattr(c, need)]
-    if not matches:
+    if len(matches) == 1 or (matches and matches[0].name.lower() == who.lower()):
+        return matches[0], ""
+    # Names are often misheard ("Popeye" for "Papai"): rank every contact by spelling and by sound.
+    try:
+        cands = [c for c in K.fuzzy(who, 8, need) if c[0] >= 0.6]   # weak look-alikes only add noise
+    except Exception:
+        cands = []
+    exact = [p for s, p in cands if p["name"].lower() == who.lower() or p["name"].lower().split()[0] == who.lower()]
+    clear = cands and cands[0][0] >= 0.9 and (len(cands) == 1 or cands[1][0] <= cands[0][0] - 0.15)
+    if len(exact) == 1 or clear:
+        p = exact[0] if len(exact) == 1 else cands[0][1]
+        return K.Contact(p["name"], p.get("phone", ""), p.get("email", ""), p.get("source", "")), ""
+    if not cands:
         found, _ = _google_call(G.search_contacts, who)
-        matches = [K.Contact(f["name"], f["phone"], f["email"], "google") for f in (found or []) if f.get(need)]
-    if not matches:
+        found = [f for f in (found or []) if f.get(need)]
+        if len(found) == 1:
+            return K.Contact(found[0]["name"], found[0]["phone"], found[0]["email"], "google"), ""
+        cands = [(0.5, {**f, "source": "google"}) for f in found]
+    if not cands:
+        show_picker(f"No contact sounds like “{who}”", K.fuzzy(who[:3], 8, need) or [])
         return None, (f"I don't have a {'phone number' if need == 'phone' else 'email address'} for '{who}'. "
-                      "Ask the user for it, then save it with save_contact.")
-    if len(matches) > 1 and matches[0].name.lower() != who.lower():
-        names = ", ".join(c.name for c in matches[:4])
-        return None, f"'{who}' matches several contacts ({names}). Ask which one."
-    return matches[0], ""
+                      "Ask the user for it (or to pick from the contacts on screen), then save it with save_contact.")
+    show_picker(f"Who did you mean by “{who}”?", cands)
+    listing = "; ".join(f"{i + 1}. {p['name']}" for i, (_, p) in enumerate(cands))
+    return None, (f"No exact contact called '{who}' (it may have been misheard). The closest contacts are now on the "
+                  f"user's screen: {listing}. Ask which one they mean: they can say the number or the name, or tap "
+                  f"it. Then do the request again with that exact name.")
+
+
+def _mask(phone: str) -> str:
+    digits = re.sub(r"\D", "", phone or "")
+    return f"•••• {digits[-4:]}" if len(digits) >= 4 else ""
+
+
+def show_picker(title: str, cands: list) -> None:
+    """Show contacts on the HUD as numbered cards (click one, or say its number or name)."""
+    from jarvis.events import bus
+    items = [{"n": i + 1, "name": p["name"], "detail": _mask(p.get("phone", "")) or p.get("email", ""),
+              "source": p.get("source", "")} for i, (_, p) in enumerate(cands)]
+    bus.emit("contacts", title=title, items=items)
+
+
+@tool()
+def show_contacts(search: str = "") -> str:
+    """Show the user's contacts on screen as numbered cards so they can choose one (by number, name, or by tapping
+    it). With a search, shows the closest matches (it tolerates misheard names); without one, the whole list.
+
+    Args:
+        search: Optional name to match, e.g. "papai".
+    """
+    if search:
+        cands = K.fuzzy(search, 12)
+        title = f"Contacts like “{search}”"
+    else:
+        cands = [(1.0, p) for p in sorted(K.everyone(), key=lambda p: p["name"].lower())[:60]]
+        title = "Your contacts"
+    if not cands:
+        return f"No contacts match '{search}'." if search else "No contacts found (is Google connected?)."
+    show_picker(title, cands)
+    return "On screen: " + "; ".join(f"{i + 1}. {p['name']}" for i, (_, p) in enumerate(cands)) + \
+        ". Ask the user which one; they can say the number or name, or tap it."
 
 
 # ---------------------------------------------------------------- contacts
@@ -196,7 +247,37 @@ def schedule_meeting(title: str, start: str, duration_minutes: int = 30, attende
 
 # ---------------------------------------------------------------- WhatsApp
 
-@tool(tier=Tier.CONFIRM, confirm="Send a WhatsApp message to {contact}: \"{message}\"")
+_resolved: dict[str, tuple[float, object, str]] = {}
+
+
+def resolve_once(who: str) -> tuple[K.Contact | None, str]:
+    """_resolve for phone contacts, remembered for a few seconds: the permission check and the tool itself both
+    need it, and the on-screen picker should only appear once."""
+    import time
+    hit = _resolved.get(who.lower())
+    if hit and time.monotonic() - hit[0] < 20:
+        return hit[1], hit[2]
+    c, problem = _resolve(who, "phone")
+    _resolved[who.lower()] = (time.monotonic(), c, problem)
+    return c, problem
+
+
+def contact_tier(args: dict) -> Tier:
+    """Ask for permission only once we know exactly who it is; an unclear name just shows the picker (nothing
+    is sent or called, so there's nothing to approve)."""
+    c, problem = resolve_once(str(args.get("contact", "")))
+    return Tier.SAFE if problem else Tier.CONFIRM
+
+
+def contact_label(args: dict) -> str:
+    c, _ = resolve_once(str(args.get("contact", "")))
+    if c is None:
+        return str(args.get("contact", ""))
+    said = str(args.get("contact", "")).strip()
+    return c.name if c.name.lower().startswith(said.lower()) else f"{c.name} (for \"{said}\")"
+
+
+@tool(tier=contact_tier, confirm=lambda a: f"Send a WhatsApp message to {contact_label(a)}: \"{a.get('message')}\"")
 def whatsapp_message(contact: str, message: str) -> str:
     """Send a WhatsApp message through WhatsApp Desktop.
 
@@ -204,14 +285,15 @@ def whatsapp_message(contact: str, message: str) -> str:
         contact: Contact name (e.g. "mom") or a phone number.
         message: The text to send.
     """
-    c, problem = _resolve(contact, "phone")
+    c, problem = resolve_once(contact)
     if problem:
         return problem
+    _resolved.pop(contact.lower(), None)
     result = WA.send_message(c.whatsapp_number, message)
     return f"Message sent to {c.name} on WhatsApp." if result == "sent" else result
 
 
-@tool(tier=Tier.CONFIRM, confirm="Start a WhatsApp call with {contact}")
+@tool(tier=contact_tier, confirm=lambda a: f"Start a WhatsApp call with {contact_label(a)} (you talk to them)")
 def whatsapp_call(contact: str, video: bool = False) -> str:
     """Call someone on WhatsApp Desktop (voice, or video).
 
@@ -219,8 +301,11 @@ def whatsapp_call(contact: str, video: bool = False) -> str:
         contact: Contact name or phone number.
         video: True for a video call.
     """
-    c, problem = _resolve(contact, "phone")
+    c, problem = resolve_once(contact)
     if problem:
         return problem
+    _resolved.pop(contact.lower(), None)
+    from jarvis.events import bus
+    bus.emit("contacts_close")
     result = WA.call(c.whatsapp_number, video)
     return f"Calling {c.name} on WhatsApp{' (video)' if video else ''}." if result == "calling" else result

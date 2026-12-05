@@ -304,14 +304,38 @@ class Speaker:
                         if gen != self._generation:
                             break
                         block = data[i:i + TTS_RATE // 10]
-                        with AUDIO_LOCK:   # the device can switch (headphones plugged in) between blocks
-                            if self._stream is None:   # opened on whatever Windows' default output is now
-                                self._stream = sd.OutputStream(samplerate=TTS_RATE, channels=1, dtype="int16",
-                                                               latency="low")
-                                self._stream.start()
-                            self._stream.write(block)
+                        for attempt in range(2):
+                            try:
+                                with AUDIO_LOCK:   # the device can switch (headphones plugged in) between blocks
+                                    if self._stream is None:   # Windows' default output now (never a virtual cable)
+                                        from jarvis.voice.audiodev import pick_output
+                                        self._stream = sd.OutputStream(samplerate=TTS_RATE, channels=1,
+                                                                       dtype="int16", latency="low",
+                                                                       device=pick_output())
+                                        self._stream.start()
+                                    self._stream.write(block)
+                                break
+                            except Exception as e:
+                                if attempt:
+                                    raise
+                                # A device came or went (e.g. a webcam with a mic was plugged in): reload the
+                                # audio system, reopen mic + speaker on the current devices, and try again.
+                                log.warning("speaker failed (%s); reloading audio devices", e)
+                                from jarvis.voice.audiodev import recover
+                                self.close_audio()
+                                recover()
                         # how loud JARVIS is right now: lets the listener tell its echo from the user cutting in
                         self.playback.append((time.monotonic(), float(np.sqrt(np.mean(block.astype(np.float32) ** 2)))))
+                        from jarvis.voice import aec   # the echo canceller subtracts exactly this from the mic
+                        if aec.AEC:
+                            # once write() returns, this block sits at the end of the output buffer: it starts
+                            # playing about (output latency - its own length) from now
+                            try:
+                                lat = float(self._stream.latency)
+                            except Exception:
+                                lat = 0.1
+                            aec.AEC.push_reference(block, TTS_RATE,
+                                                   time.monotonic() + max(0.0, lat - len(block) / TTS_RATE))
                 else:
                     if sapi is None:
                         import pythoncom

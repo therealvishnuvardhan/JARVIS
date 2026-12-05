@@ -77,6 +77,32 @@ def call(number: str, video: bool = False) -> str:
     if not hwnd:
         return "WhatsApp didn't open. Is WhatsApp Desktop installed and signed in?"
     _focus(hwnd)
+    try:   # fast path: ask Windows for the call button by name (~0.1 s), press it, and make sure a call started
+        from jarvis.comms import uia
+        names = uia.VIDEO_NAMES if video else uia.CALL_NAMES
+        for attempt in ("press", "click"):
+            btn = None
+            for _ in range(12):
+                btn = uia.find_button(names)
+                if btn is not None:
+                    break
+                time.sleep(0.5)
+            if btn is None:
+                return "I opened the chat but couldn't find WhatsApp's call button."
+            windows_before = set(uia.whatsapp_hwnds())
+            if attempt == "press":
+                uia.press(btn)
+            else:   # the button ignored the press: click it like a person would
+                uia.click_center(btn)
+            for _ in range(14):   # a call shows an end-call button, or opens its own call window
+                time.sleep(0.5)
+                if uia.call_active() or set(uia.whatsapp_hwnds()) - windows_before:
+                    log.info("WhatsApp call started (%s)", attempt)
+                    return "calling"
+            log.warning("WhatsApp call didn't start after %s", attempt)
+        return "I pressed WhatsApp's call button, but no call started. Is WhatsApp Desktop signed in and online?"
+    except Exception as e:
+        log.warning("WhatsApp call button (fast): %s", e)
     try:
         from pywinauto import Desktop
         win = Desktop(backend="uia").window(handle=hwnd)

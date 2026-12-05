@@ -77,6 +77,60 @@ def find_local(name: str) -> list[Contact]:
     return [Contact(n, str(data[n].get("phone", "")), str(data[n].get("email", ""))) for n in exact]
 
 
+CACHE_FILE = DATA_DIR / "contacts_cache.json"
+
+
+def everyone(refresh: bool = False) -> list[dict[str, str]]:
+    """Saved contacts + Google Contacts (Google's list cached for 6 hours). [{name, phone, email, source}]"""
+    import json
+    import time
+    people = [{"name": c.name, "phone": c.phone, "email": c.email, "source": "saved"} for c in all_contacts()]
+    google: list[dict] = []
+    try:
+        if not refresh and CACHE_FILE.exists() and time.time() - CACHE_FILE.stat().st_mtime < 6 * 3600:
+            google = json.loads(CACHE_FILE.read_text(encoding="utf-8"))
+        else:
+            from jarvis.comms import google as G
+            google = [{**g, "source": "google"} for g in G.list_all_contacts()]
+            CACHE_FILE.write_text(json.dumps(google, ensure_ascii=False), encoding="utf-8")
+    except Exception:
+        if CACHE_FILE.exists():
+            google = json.loads(CACHE_FILE.read_text(encoding="utf-8"))
+    seen = {p["name"].lower() for p in people}
+    return people + [g for g in google if g["name"].lower() not in seen]
+
+
+def sound_key(s: str) -> str:
+    """A rough 'sounds like' key, so a misheard name still matches: Popeye ~ Papai, Chinmoy ~ Chinmay."""
+    s = re.sub(r"[^a-z]", "", s.lower())
+    for a, b in (("ph", "f"), ("ck", "k"), ("ch", "c"), ("sh", "s"), ("th", "t"), ("q", "k"), ("c", "k"), ("z", "s"),
+                 ("v", "w"), ("x", "ks"), ("y", "i"), ("b", "p"), ("d", "t"), ("g", "k")):   # P/B, T/D, K/G blur
+        s = s.replace(a, b)
+    if not s:
+        return ""
+    body = re.sub(r"[aeiouh]", "", s[1:])
+    return s[0] + re.sub(r"(.)\1+", r"\1", body)
+
+
+def fuzzy(name: str, n: int = 8, need: str = "") -> list[tuple[float, dict]]:
+    """Contacts ranked by how well they match a (possibly misheard) name."""
+    q = name.strip().lower()
+    qk = sound_key(q)
+    scored = []
+    for p in everyone():
+        if need and not p.get(need):
+            continue
+        best = 0.0
+        full = p["name"].lower()
+        for part in [full] + full.split():
+            r = difflib.SequenceMatcher(None, q, part).ratio()
+            k = difflib.SequenceMatcher(None, qk, sound_key(part)).ratio() * 0.92 if qk else 0
+            best = max(best, r, k, 1.0 if part == q else 0)
+        scored.append((round(best, 3), p))
+    scored.sort(key=lambda x: -x[0])
+    return [s for s in scored[:n] if s[0] >= 0.45]
+
+
 def save(name: str, phone: str = "", email: str = "", aliases: list[str] | None = None) -> Contact:
     data = _load()
     entry = data.get(name, {})

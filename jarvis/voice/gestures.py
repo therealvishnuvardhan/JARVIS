@@ -52,7 +52,8 @@ class GestureWatcher:
             urllib.request.urlretrieve(MODEL_URL, MODEL)
         rec = vision.GestureRecognizer.create_from_options(vision.GestureRecognizerOptions(
             base_options=BaseOptions(model_asset_path=str(MODEL)), running_mode=vision.RunningMode.VIDEO, num_hands=1))
-        cap = cv2.VideoCapture(self.camera, cv2.CAP_DSHOW)
+        from jarvis.camera import choose
+        cap = cv2.VideoCapture(choose(), cv2.CAP_DSHOW)
         cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
         cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 360)
         if not cap.isOpened():

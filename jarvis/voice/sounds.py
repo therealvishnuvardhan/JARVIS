@@ -25,8 +25,12 @@ SLEEP = _tone([660, 440], 0.09)
 def play(sound: np.ndarray, wait: bool = True) -> None:
     from jarvis.voice.audiodev import AUDIO_LOCK
     try:
+        from jarvis.voice import aec
+        from jarvis.voice.audiodev import pick_output
         with AUDIO_LOCK:   # not while the audio device is switching
-            sd.play(sound, RATE)
+            sd.play(sound, RATE, device=pick_output())
+        if aec.AEC:   # let the echo canceller remove the chime from the mic too
+            aec.AEC.push_reference(sound, RATE, None)
         if wait:
             sd.wait()
     except Exception:

@@ -27,7 +27,7 @@ def enroll(cfg: Config, console: Console, name: str, role: str | None) -> None:
                       "or remove the owner first with --forget.[/]")
         return
 
-    vid = VoiceID(float(cfg.voice["voice_id_threshold"]))
+    vid = VoiceID(None)
     mic = Microphone(gain=float(cfg.voice["mic_gain"]), device=cfg.voice["mic_device"])
     rec = Recorder(end_silence=1.0, max_seconds=12)
     console.print(f"\n[bold cyan]Enrolling {name}[/] as [bold]{role}[/]. Read each sentence aloud in your normal voice,\n"
@@ -70,7 +70,7 @@ def enroll(cfg: Config, console: Console, name: str, role: str | None) -> None:
 def learn_others(cfg: Config, console: Console, seconds: int = 60) -> None:
     """Teach voice ID what is NOT you: play a video, podcast or TV with people talking for a minute."""
     import time
-    vid = VoiceID(float(cfg.voice["voice_id_threshold"]))
+    vid = VoiceID(None)
     mic = Microphone(gain=float(cfg.voice["mic_gain"]), device=cfg.voice["mic_device"])
     rec = Recorder(end_silence=0.6, max_seconds=4)
     console.print(f"[bold cyan]Learning other voices for {seconds} s.[/] Play a YouTube video, a podcast or the TV "
@@ -95,7 +95,7 @@ def learn_echo(cfg: Config, console: Console) -> None:
     import time
     from jarvis.voice.tts import Speaker
     v = cfg.voice
-    vid = VoiceID(float(v["voice_id_threshold"]))
+    vid = VoiceID(None)
     mic = Microphone(gain=float(v["mic_gain"]), device=v["mic_device"])
     sp = Speaker(v["tts_voice"], v["tts_rate"], v["tts_pitch"], bool(v["tts_effect"]), v["tts_engine"],
                  v["kokoro_voice"], float(v["kokoro_speed"]))

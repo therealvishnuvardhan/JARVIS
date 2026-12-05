@@ -11,10 +11,14 @@ def load_tools(cfg: Config) -> list[Tool]:
 
     from jarvis.dev import projects
     from jarvis.tools import apps, comms, dev, devops, docs, files, life, selfdev, settings, system  # noqa: F401  (registers tools)
-    from jarvis.tools import agentic, board, desktop, fileops, ironman, reminders, science, web  # noqa: F401
+    from jarvis.tools import agentic, board, calling, desktop, fileops, ironman, reminders, science, web  # noqa: F401
+    from jarvis import phonecall
+    calling.CFG = phonecall.CFG = cfg
     reminders.ensure_running()
     web.CFG = cfg
     agentic.CFG = cfg
+    from jarvis import camera
+    camera.CFG = cfg
     settings.CFG = cfg
     life.CFG = cfg
 

@@ -208,6 +208,24 @@ def connected() -> bool:
 _warmed = False
 
 
+def list_all_contacts(limit: int = 3000) -> list[dict[str, str]]:
+    """Every Google contact that has a name (with its first phone and email)."""
+    people = service("people").people()
+    out, token = [], None
+    while len(out) < limit:
+        res = people.connections().list(resourceName="people/me", personFields="names,phoneNumbers,emailAddresses",
+                                        pageSize=1000, pageToken=token).execute()
+        for p in res.get("connections", []):
+            name = (p.get("names") or [{}])[0].get("displayName", "")
+            if name:
+                out.append({"name": name, "email": (p.get("emailAddresses") or [{}])[0].get("value", ""),
+                            "phone": (p.get("phoneNumbers") or [{}])[0].get("value", "")})
+        token = res.get("nextPageToken")
+        if not token:
+            break
+    return out
+
+
 def search_contacts(name: str) -> list[dict[str, str]]:
     global _warmed
     people = service("people").people()

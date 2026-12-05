@@ -116,11 +116,15 @@ def test_contacts_save_find_alias(book):
 def test_whatsapp_message_resolves_contact(book, monkeypatch):
     sent = []
     monkeypatch.setattr(WA, "send_message", lambda num, text: sent.append((num, text)) or "sent")
+    monkeypatch.setattr(comms.K, "everyone", lambda refresh=False: [   # no real Google contacts in tests
+        {"name": c.name, "phone": c.phone, "email": c.email, "source": "saved"} for c in comms.K.all_contacts()])
     comms.save_contact("Mom", phone="9876543210")
     assert "Message sent to Mom" in comms.whatsapp_message("mom", "Reaching home by 8")
     assert sent == [("919876543210", "Reaching home by 8")]
     assert "don't have a phone number" in comms.whatsapp_message("Batman", "hi")
-    assert get_tool("whatsapp_message").tier_for({}) is Tier.CONFIRM
+    comms._resolved.clear()
+    assert get_tool("whatsapp_message").tier_for({"contact": "mom"}) is Tier.CONFIRM   # known person: ask first
+    assert get_tool("whatsapp_message").tier_for({"contact": "Batman"}) is Tier.SAFE   # unknown: nothing to approve
     assert WA.chat_url("919876543210", "Hi there & bye") == "whatsapp://send?phone=919876543210&text=Hi%20there%20%26%20bye"
 
 

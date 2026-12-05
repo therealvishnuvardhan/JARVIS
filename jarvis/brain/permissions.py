@@ -50,6 +50,13 @@ class PermissionGate:
         if scope and scope[0] in self._approved:
             return True, "approved earlier in this conversation"
         if not self._confirm(scope[1] if scope else action):
+            owner = getattr(self._confirm, "__self__", None)   # the voice session, when confirming by voice
+            reply = getattr(owner, "last_reply", "") if owner is not None else ""
+            if reply:
+                owner.last_reply = ""
+                return False, (f'Not done. Instead of yes or no the user said: "{reply}". If that\'s a correction '
+                               f"(a different person, number or detail), do the request again with it; otherwise "
+                               f"ask what they'd like.")
             return False, "The user declined this action."
         if scope:
             self._approved.add(scope[0])

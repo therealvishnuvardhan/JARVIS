@@ -257,7 +257,8 @@ def molecule_3d(name: str) -> str:
     flat = " (PubChem only has a flat 2D layout for this one.)" if mol.get("flat") else ""
     return (f"{name}: {mol['formula']}, {mol['weight']} g/mol, {len(mol['atoms'])} atoms "
             f"({', '.join(f'{k}{v}' for k, v in counts.most_common())}), {len(mol['bonds'])} bonds. "
-            f"IUPAC: {mol['iupac']}.{flat}{note}")
+            f"IUPAC: {mol['iupac']}.{flat}{note} Gestures: fist = rotate, pinch both hands = zoom, spread both open "
+            f"palms apart = split into atoms, point a finger at an atom = identify it, thumbs-down = rejoin.")
 
 
 # ---------------------------------------------------------------------------------------------- physics sandbox

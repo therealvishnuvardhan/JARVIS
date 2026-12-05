@@ -19,6 +19,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from jarvis.camera import choose as choose_camera
 from jarvis.config import DATA_DIR
 from jarvis.events import bus
 
@@ -44,7 +45,7 @@ def settings() -> dict[str, Any]:
 
 def _camera_photo(path: Path) -> bytes | None:
     import cv2
-    cap = cv2.VideoCapture(0, cv2.CAP_DSHOW)
+    cap = cv2.VideoCapture(choose_camera(), cv2.CAP_DSHOW)
     try:
         if not cap.isOpened():
             return None
@@ -164,7 +165,7 @@ class GhostProtocol:
         import cv2
         import numpy as np
         time.sleep(2.5)
-        cap = cv2.VideoCapture(0, cv2.CAP_DSHOW)
+        cap = cv2.VideoCapture(choose_camera(), cv2.CAP_DSHOW)
         if not cap.isOpened():
             self._log("sentry: no camera")
             return

@@ -314,8 +314,8 @@
   .st-top { position: absolute; top: 18px; left: 22px; right: 22px; display: flex; align-items: center; gap: 18px; z-index: 2; }
   .st-top b { font: 900 15px Orbitron; letter-spacing: .45em; color: #bff4ff; text-shadow: 0 0 14px #29c8ff; }
   .st-top .st-modes { display: flex; gap: 8px; flex: 1; }
-  .st-top button { font: 700 10px Orbitron; letter-spacing: .22em; color: #8fdcf5; background: rgba(0,40,70,.5); border: 1px solid rgba(79,216,255,.35);
-                   padding: 7px 13px; cursor: pointer; clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%); }
+  .st-top button { font: 700 10px Orbitron; letter-spacing: .14em; white-space: nowrap; color: #8fdcf5; background: rgba(0,40,70,.5); border: 1px solid rgba(79,216,255,.35);
+                   padding: 7px 10px; cursor: pointer; clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%); }
   .st-top button.on { color: #001018; background: #4fd8ff; box-shadow: 0 0 18px #4fd8ff; }
   .st-top .st-stat { font: 600 11px TechMono, monospace; color: #6fc9e6; letter-spacing: .1em; }
   #stx { font: 700 12px Orbitron; color: #bff4ff; background: none; border: 1px solid rgba(79,216,255,.4); padding: 6px 11px; cursor: pointer; }
@@ -378,6 +378,53 @@
   #stlab { pointer-events: none; }
   .st-top .st-tools { display: flex; gap: 6px; }
   .st-top .st-tools button { padding: 7px 10px; }
+
+  /* ---------- contact picker ---------- */
+  #cpick { position: fixed; z-index: 42; right: 3.5vw; top: 12vh; width: min(430px, 90vw); max-height: 76vh; display: none; flex-direction: column;
+           background: rgba(2, 14, 26, .95); border: 1px solid var(--line2); box-shadow: 0 0 50px rgba(var(--c-rgb), .3); backdrop-filter: blur(8px);
+           clip-path: polygon(0 0, calc(100% - 18px) 0, 100% 18px, 100% 100%, 18px 100%, 0 calc(100% - 18px)); animation: wsin .35s cubic-bezier(.2,.8,.2,1); }
+  #cpick.on { display: flex; }
+  #cpick .cp-h { display: flex; align-items: center; gap: 12px; padding: 14px 18px 10px; border-bottom: 1px solid var(--line); }
+  #cpick .cp-h b { flex: 1; font: 700 12px Orbitron; letter-spacing: .18em; color: var(--hi); text-transform: uppercase; }
+  #cpick .cp-h button { font: 700 12px Orbitron; color: var(--hi); background: none; border: 1px solid var(--line2); padding: 4px 9px; cursor: pointer; }
+  #cpick .cp-hint { padding: 8px 18px 4px; font: 500 13px Rajdhani; color: var(--dim); }
+  #cpick .cp-list { overflow-y: auto; padding: 8px 12px 14px; display: flex; flex-direction: column; gap: 7px; }
+  #cpick .cp-i { display: flex; align-items: center; gap: 14px; padding: 9px 12px; cursor: pointer; border: 1px solid var(--line);
+                 background: rgba(var(--c-rgb), .05); transition: background .15s, transform .15s; }
+  #cpick .cp-i:hover { background: rgba(var(--c-rgb), .18); transform: translateX(-3px); }
+  #cpick .cp-n { width: 30px; height: 30px; flex: none; display: grid; place-items: center; font: 800 13px Orbitron; color: #001018; background: var(--c);
+                 clip-path: polygon(25% 0, 100% 0, 75% 100%, 0 100%); }
+  #cpick .cp-av { width: 34px; height: 34px; flex: none; border-radius: 50%; display: grid; place-items: center; font: 700 14px Orbitron; color: var(--hi);
+                  border: 1px solid var(--line2); background: radial-gradient(circle at 35% 30%, rgba(var(--c-rgb), .45), rgba(var(--c-rgb), .08)); }
+  #cpick .cp-t { flex: 1; min-width: 0; } #cpick .cp-t b { display: block; font: 600 16px Rajdhani; color: var(--hi); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #cpick .cp-t span { font: 500 12px TechMono, monospace; color: var(--dim); }
+  #cpick .cp-i.picked { background: rgba(var(--c-rgb), .35); border-color: var(--c); }
+
+  /* ---------- AI call bar ---------- */
+  #callbar { position: fixed; z-index: 43; top: 44px; left: 50%; transform: translateX(-50%); display: none; align-items: center; gap: 16px;
+             padding: 10px 14px 10px 20px; background: rgba(2, 16, 28, .95); border: 1px solid var(--line2); box-shadow: 0 0 34px rgba(var(--c-rgb), .35);
+             clip-path: polygon(12px 0, 100% 0, calc(100% - 12px) 100%, 0 100%); }
+  #callbar.on { display: flex; animation: wsin .3s; }
+  #callbar .cb-dot { width: 10px; height: 10px; border-radius: 50%; background: #ffb547; box-shadow: 0 0 10px #ffb547; animation: gblink 1s steps(2) infinite; }
+  #callbar.live .cb-dot { background: #52ffb8; box-shadow: 0 0 10px #52ffb8; animation: none; }
+  #callbar b { font: 700 12px Orbitron; letter-spacing: .2em; color: var(--hi); }
+  #callbar span { font: 600 12px TechMono, monospace; color: var(--dim); min-width: 44px; }
+  #callbar button { font: 800 11px Orbitron; letter-spacing: .18em; color: #fff; background: #d8283f; border: 0; padding: 9px 16px; cursor: pointer;
+                    box-shadow: 0 0 14px rgba(255,40,60,.6); }
+  #callbar button:hover { background: #ff3046; }
+
+  /* ---------- confirmation (yes / no) ---------- */
+  #confirmbox { position: fixed; z-index: 47; left: 50%; bottom: 13vh; transform: translateX(-50%); width: min(620px, 90vw); display: none;
+                background: rgba(2, 16, 28, .96); border: 1px solid var(--line2); box-shadow: 0 0 50px rgba(var(--c-rgb), .35); padding: 18px 22px 16px;
+                clip-path: polygon(14px 0, 100% 0, 100% calc(100% - 14px), calc(100% - 14px) 100%, 0 100%, 0 14px); }
+  #confirmbox.on { display: block; animation: wsin .3s; }
+  #confirmbox .cf-k { font: 700 10px Orbitron; letter-spacing: .3em; color: var(--warn); display: flex; align-items: center; gap: 10px; }
+  #confirmbox .cf-k i { width: 9px; height: 9px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 10px var(--ok); animation: gblink 1s steps(2) infinite; }
+  #confirmbox p { margin: 10px 0 14px; font: 600 18px Rajdhani; color: var(--hi); line-height: 1.35; }
+  #confirmbox .cf-b { display: flex; gap: 12px; }
+  #confirmbox button { flex: 1; font: 800 13px Orbitron; letter-spacing: .25em; padding: 12px; cursor: pointer; border: 1px solid var(--line2); }
+  #cfyes { color: #001a10; background: #52ffb8; box-shadow: 0 0 14px rgba(82,255,184,.5); }
+  #cfno { color: var(--hi); background: rgba(255,84,104,.18); border-color: rgba(255,84,104,.7) !important; }
 </style>
 <script src="/static/vendor/marked.min.js"></script>
 <script type="importmap">
@@ -441,6 +488,11 @@
 <div class="cp r p" data-panel="deployments"><h4>DEPLOYMENTS <em id="dsum"></em></h4><div id="deps" class="bars"><div class="muted">Connecting to Vercel…</div></div></div>
 
 <div id="ticker" data-panel="ticker"><div class="lbl">NEWS</div><div class="track" id="track"><span>Fetching headlines…</span></div></div>
+<div id="cpick"><div class="cp-h"><b id="cptitle">Contacts</b><button id="cpx" title="Close">✕</button></div>
+  <div class="cp-hint">Say the number or the name, or tap one.</div><div class="cp-list" id="cplist"></div></div>
+<div id="callbar"><i class="cb-dot"></i><b id="cbtext">CALLING…</b><span id="cbtime"></span><button id="cbend" title="Hang up (or say: cut the call)">HANG UP</button></div>
+<div id="confirmbox"><div class="cf-k"><i></i>LISTENING · SAY YES OR NO</div><p id="cftext"></p>
+  <div class="cf-b"><button id="cfyes">YES</button><button id="cfno">NO</button></div></div>
 <div id="ghostfx"></div>
 <div id="ghostmodal"><div class="g-stripes"></div>
   <div class="g-head"><div class="g-icon">⚠</div><div class="g-title"><b>GHOST PROTOCOL</b><span id="gsub">SECURITY LOCKDOWN ENGAGED</span></div></div>
@@ -1002,6 +1054,11 @@ function handle(ev) {
     case "surface": surfEvent(ev); break;
     case "physics": physEvent(ev); break;
     case "ghost": ghostEvent(ev); break;
+    case "contacts": contactsEvent(ev); break;
+    case "call_status": callStatus(ev); break;
+    case "confirm": confirmEvent(ev); break;
+    case "confirm_close": confirmClose(); break;
+    case "contacts_close": closeContacts(); break;
     case "ghost_step": ghostStep(ev); break;
     case "ghost_capture": ghostCapture(ev); break;
     case "ghost_intruder": ghostIntruder(ev); break;
@@ -1107,15 +1164,15 @@ const ST_COL = ["#4fd8ff", "#ff4f6d", "#ffd166", "#7cff8a", "#ffffff"];
 const ST_BOARD = { "#4fd8ff": "#1d3557", "#ff4f6d": "#e63946", "#ffd166": "#e09f3e", "#7cff8a": "#2a9d8f", "#ffffff": "#333333" };
 const ST_LINKS = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
 const ST_TIPS = {
-  repulsor: [["✋", "open palm = charge"], ["👉✋", "push forward = fire"], ["✊→✋", "fist then open = fire"], ["✌", "hold = next mode"]],
-  draw: [["🤏", "pinch = draw"], ["👍", "send to whiteboard"], ["👎", "undo"], ["🤟", "colour"], ["✊", "hold = clear"]],
-  hologram: [["✊", "grab + rotate"], ["🤏", "pinch = move"], ["🤏🤏", "both hands = resize"], ["✋↔", "swipe = spin"], ["👍", "export STL"], ["👎", "reset"]],
-  mouse: [["☝", "move cursor"], ["🤏", "click / drag"], ["✊↕", "scroll"], ["✌", "hold = next mode"]],
-  molecule: [["✊", "rotate"], ["🤏🤏", "zoom"], ["✋ ✋ apart", "split into atoms"], ["☝", "point = identify atom"], ["👎", "rejoin"], ["🤟", "lighting"]],
-  graph: [["✊", "rotate"], ["🤏🤏", "zoom"], ["🤏", "move"], ["✋↔", "spin"], ["🤟", "lighting"]],
-  physics: [["🤏", "spawn / grab + throw"], ["✋", "push"], ["✊", "gravity well"], ["👍", "gravity on/off"], ["👎", "reset"]],
+  repulsor: [["✋", "open palm = charge"], ["👉✋", "push forward = fire"], ["✊→✋", "fist then open = fire"], ["✌↔", "swipe = change mode"]],
+  draw: [["🤏", "pinch = draw"], ["👍", "send to whiteboard"], ["👎", "undo"], ["🤟", "colour"], ["✊", "hold = clear"], ["✌↔", "swipe = mode"]],
+  hologram: [["✊", "grab + rotate"], ["🤏", "pinch = move"], ["🤏🤏", "both hands = resize"], ["🙌 apart", "exploded view"], ["✊↔", "flick = spin"], ["👍", "export STL"], ["👎", "reset"], ["✌↔", "swipe = mode"]],
+  mouse: [["☝", "move cursor"], ["🤏", "click / drag"], ["✊↕", "scroll"], ["✌↔", "swipe = back to Stark"]],
+  molecule: [["✊", "rotate"], ["🤏🤏", "zoom"], ["🙌 apart", "split · keep going = align"], ["☝", "point = identify atom"], ["👎", "rejoin"], ["🤟", "lighting"], ["✌↔", "swipe = mode"]],
+  graph: [["✊", "rotate"], ["🤏🤏", "zoom"], ["🤏", "move"], ["✊↔", "flick = spin"], ["🤟", "lighting"], ["✌↔", "swipe = mode"]],
+  physics: [["🤏", "spawn / grab + throw"], ["✋", "push"], ["✊", "gravity well"], ["👍", "gravity on/off"], ["👎", "reset"], ["✌↔", "swipe = mode"]],
 };
-ST.img.onload = () => { ST.imgOk = true; };
+ST.raw = []; ST.rawT = 0;
 document.querySelectorAll("#stark .st-modes button").forEach(b => b.onclick = () => send({ cmd: "stark", mode: b.dataset.m }));
 $("stx").onclick = () => send({ cmd: "stark", on: false });
 
@@ -1141,11 +1198,37 @@ function starkState(ev) {
 }
 function starkFrame(ev) {
   if (!ST.on) return;
-  if (ev.frame) ST.img.src = "data:image/jpeg;base64," + ev.frame;
-  ST.hands = ev.hands || []; ST.fps = ev.fps || 0; ST.t = performance.now();
+  if (ev.frame) { const im = new Image(); im.onload = () => { ST.img = im; ST.imgOk = true; }; im.src = "data:image/jpeg;base64," + ev.frame; }
+  ST.raw = ev.hands || []; ST.fps = ev.fps || 0; ST.t = ST.rawT = performance.now(); stFilterUpdate(ST.raw, ST.rawT);
   if (ev.mode && ev.mode !== ST.mode) starkState({ on: true, mode: ev.mode });
   for (const e of ev.events || []) stGesture(e);
-  $("ststat").textContent = `CAM ${ST.fps.toFixed(0)} FPS · ${ST.hands.length} HAND${ST.hands.length === 1 ? "" : "S"}`;
+  $("ststat").textContent = `TRACKING ${ST.fps.toFixed(0)} FPS · ${ST.raw.length} HAND${ST.raw.length === 1 ? "" : "S"}`;
+}
+// One-Euro filter per landmark: rock-steady when your hand is still, no lag when it moves. Between camera frames
+// the hand is extrapolated from its velocity, so everything moves at the display's full frame rate.
+const OE = {};
+function oeStep(st, x, dt, minCut, beta) {
+  const alpha = c => 1 / (1 + 1 / (2 * Math.PI * c * dt));
+  if (st.x === undefined) { st.x = x; st.dx = 0; return; }
+  const dx = (x - st.x) / dt; st.dx += alpha(1.2) * (dx - st.dx);
+  st.x += alpha(minCut + beta * Math.abs(st.dx)) * (x - st.x);
+}
+function stFilterUpdate(hands, t) {
+  const seen = new Set();
+  for (const h of hands) {
+    seen.add(h.side); const F = OE[h.side] || (OE[h.side] = { t, pts: h.lm.map(() => [{}, {}]), palm: [{}, {}] });
+    const dt = Math.max(0.008, Math.min(0.2, (t - F.t) / 1000)); F.t = t;
+    h.lm.forEach((p, i) => { oeStep(F.pts[i][0], p[0], dt, 1.7, 22); oeStep(F.pts[i][1], p[1], dt, 1.7, 22); });
+    oeStep(F.palm[0], h.palm[0], dt, 1.4, 18); oeStep(F.palm[1], h.palm[1], dt, 1.4, 18); F.h = h;
+  }
+  for (const k of Object.keys(OE)) if (!seen.has(k)) delete OE[k];
+}
+function stSmooth(now) {
+  if (now - ST.rawT > 450) return [];
+  const ahead = Math.min(0.045, (now - ST.rawT) / 1000 + 0.012);   // predict a little: cancels the camera's own delay
+  return Object.values(OE).filter(F => F.h).map(F => ({ ...F.h,
+    lm: F.pts.map(([a, b], i) => [a.x + a.dx * ahead, b.x + b.dx * ahead, F.h.lm[i][2]]),
+    palm: [F.palm[0].x + F.palm[0].dx * ahead, F.palm[1].x + F.palm[1].dx * ahead] }));
 }
 
 // --- coordinates: camera frame (cover-fit, like the video) -> screen pixels
@@ -1248,19 +1331,35 @@ function stEffects(g, W, H, now) {
 
 // --- hands (skeleton + targeting brackets)
 function stDrawHand(g, h) {
-  const P = h.lm.map(stPx), xs = P.map(p => p[0]), ys = P.map(p => p[1]);
-  g.strokeStyle = "rgba(120,230,255,.9)"; g.lineWidth = 2.2; g.shadowColor = "#29c8ff"; g.shadowBlur = 12;
-  g.beginPath(); for (const [a, b] of ST_LINKS) { g.moveTo(...P[a]); g.lineTo(...P[b]); } g.stroke();
-  g.fillStyle = "#dff9ff"; for (const p of P) { g.beginPath(); g.arc(p[0], p[1], 2.6, 0, 7); g.fill(); }
-  for (const i of [4, 8, 12, 16, 20]) { g.beginPath(); g.arc(P[i][0], P[i][1], 7, 0, 7); g.stroke(); }
-  g.shadowBlur = 0;
-  const x0 = Math.min(...xs) - 26, y0 = Math.min(...ys) - 26, x1 = Math.max(...xs) + 26, y1 = Math.max(...ys) + 26, k = 18;
-  g.strokeStyle = "rgba(79,216,255,.75)"; g.lineWidth = 2; g.beginPath();
-  for (const [x, y, dx, dy] of [[x0, y0, 1, 1], [x1, y0, -1, 1], [x0, y1, 1, -1], [x1, y1, -1, -1]]) { g.moveTo(x + dx * k, y); g.lineTo(x, y); g.lineTo(x, y + dy * k); }
-  g.stroke();
-  g.font = "700 11px Orbitron"; g.fillStyle = "#bff4ff";
-  g.fillText(`${h.side.toUpperCase()} · ${(h.gesture || "").replace("_", " ").toUpperCase()}${h.pinch ? " · PINCH" : ""}`, x0, y0 - 9);
-  g.font = "600 11px TechMono, monospace"; g.fillStyle = "#6fc9e6"; g.fillText(`RNG ${Math.round(9 / Math.max(h.size, 0.02))} CM`, x0, y1 + 16);
+  const P = h.lm.map(stPx), r = stDist(P[0], P[9]), lw = Math.max(1.3, r * 0.016), now = performance.now();
+  g.save(); g.lineCap = "round"; g.globalCompositeOperation = "lighter";
+  // bones: soft wide glow + crisp core
+  for (const [w, a] of [[lw * 4.5, .10], [lw * 2.2, .22], [lw, .95]]) {
+    g.strokeStyle = `rgba(${a > .5 ? "200,245,255" : "79,216,255"},${a})`; g.lineWidth = w;
+    g.beginPath(); for (const [i, j] of ST_LINKS) { g.moveTo(...P[i]); g.lineTo(...P[j]); } g.stroke();
+  }
+  // palm web
+  g.fillStyle = "rgba(79,216,255,.06)"; g.beginPath(); [0, 1, 5, 9, 13, 17].forEach((k, i) => i ? g.lineTo(...P[k]) : g.moveTo(...P[k])); g.closePath(); g.fill();
+  // joints
+  for (let i = 0; i < 21; i++) { const tip = [4, 8, 12, 16, 20].includes(i), rr = tip ? r * .05 : r * .028;
+    const gr = g.createRadialGradient(P[i][0], P[i][1], 0, P[i][0], P[i][1], rr * 2.4);
+    gr.addColorStop(0, "rgba(255,255,255,.95)"); gr.addColorStop(.35, "rgba(140,230,255,.7)"); gr.addColorStop(1, "rgba(40,160,255,0)");
+    g.fillStyle = gr; g.beginPath(); g.arc(P[i][0], P[i][1], rr * 2.4, 0, 7); g.fill();
+    if (tip) { g.strokeStyle = "rgba(170,240,255,.75)"; g.lineWidth = 1.2; const a = now / 600 + i;
+      g.beginPath(); g.arc(P[i][0], P[i][1], r * .11, a, a + 1.6); g.stroke(); g.beginPath(); g.arc(P[i][0], P[i][1], r * .11, a + 3.14, a + 4.7); g.stroke(); }
+  }
+  g.globalCompositeOperation = "source-over";
+  // tag: a slim pill on a leader line off the knuckles
+  const k = P[5], tx = k[0] + (h.side.startsWith("Left") ? -r * 1.15 : r * .55), ty = k[1] - r * .9;
+  const label = `${h.side.toUpperCase()} · ${(h.gesture || "").replace("_", " ").toUpperCase()}${h.pinch ? " · PINCH" : ""}`;
+  g.font = "700 10px Orbitron"; const tw = g.measureText(label).width + 18;
+  g.strokeStyle = "rgba(120,220,255,.55)"; g.lineWidth = 1; g.beginPath(); g.moveTo(...k); g.lineTo(tx + (h.side.startsWith("Left") ? tw : 0), ty + 9); g.stroke();
+  g.fillStyle = "rgba(4,24,40,.72)"; g.strokeStyle = "rgba(120,220,255,.7)";
+  g.beginPath(); g.roundRect(tx, ty, tw, 18, 9); g.fill(); g.stroke();
+  g.fillStyle = "#dff9ff"; g.fillText(label, tx + 9, ty + 13);
+  g.font = "600 9px TechMono, monospace"; g.fillStyle = "rgba(143,220,245,.85)";
+  g.fillText(`RNG ${Math.round(9 / Math.max(h.size, 0.02))}CM`, tx + 9, ty + 30);
+  g.restore();
 }
 
 // --- air drawing
@@ -1312,7 +1411,7 @@ function holoInit() {
   if (ST.holo) return;
   const T = THREE, r = new T.WebGLRenderer({ canvas: $("st3d"), alpha: true, antialias: true, preserveDrawingBuffer: true }); r.setPixelRatio(1); r.setSize(innerWidth, innerHeight, false);
   const scene = new T.Scene(), cam = new T.PerspectiveCamera(40, innerWidth / innerHeight, 0.1, 100); cam.position.set(0, 0.4, 6.2);
-  const amb = new T.AmbientLight(0x88ccff, 0.9); scene.add(amb); const dl = new T.DirectionalLight(0xffffff, 1.4); dl.position.set(3, 5, 4); scene.add(dl);
+  const amb = new T.AmbientLight(0x88ccff, 0.9); scene.add(amb); const dl = new T.DirectionalLight(0xffffff, 1.4); dl.position.set(3, 5, 4); scene.add(dl); const rim = new T.DirectionalLight(0x66ddff, 1.2); rim.position.set(-4, 2, -3); scene.add(rim); scene.add(new T.HemisphereLight(0x9fdcff, 0x0a1420, .5));
   const outer = new T.Group(), inner = new T.Group(); outer.add(inner); scene.add(outer); outer.rotation.x = 0.3; outer.position.y = 0.1;
   const base = new T.Group(); for (let i = 0; i < 3; i++) { const ring = new T.Mesh(new T.RingGeometry(1.5 + i * 0.22, 1.52 + i * 0.22, 96),
     new T.MeshBasicMaterial({ color: 0x4fd8ff, transparent: true, opacity: 0.5 - i * 0.12, side: T.DoubleSide })); ring.rotation.x = -Math.PI / 2; base.add(ring); }
@@ -1340,22 +1439,24 @@ function holoBuild(spec) {
   applyLighting(ST.lighting);
 }
 function holoUpdate(dt, now) {
-  const H = ST.holo; if (!H) return; molInteract(now); const o = H.outer, hs = ST.hands, pinched = hs.filter(h => h.pinch && h.gesture !== "Closed_Fist");
+  const H = ST.holo; if (!H) return; molInteract(now); molAnimate(dt); holoSplitParts(dt); const o = H.outer, hs = ST.hands, pinched = hs.filter(h => h.pinch && h.gesture !== "Closed_Fist");
   let touched = false;
   if (pinched.length >= 2) {   // two-hand pinch: resize
     const d = stDist(pinched[0].palm, pinched[1].palm);
-    if (!ST.pinch2) ST.pinch2 = { d, s: o.scale.x }; o.scale.setScalar(Math.min(4, Math.max(0.25, ST.pinch2.s * d / ST.pinch2.d))); touched = true;
+    if (!ST.pinch2) ST.pinch2 = { d, s: o.scale.x }; ST.scaleT = Math.min(5, Math.max(0.2, ST.pinch2.s * Math.pow(d / ST.pinch2.d, 1.35))); touched = true;
   } else ST.pinch2 = null;
+  if (ST.scaleT) o.scale.setScalar(o.scale.x + (ST.scaleT - o.scale.x) * Math.min(1, dt * 18));
   const fist = hs.find(h => h.gesture === "Closed_Fist");
   if (fist && !ST.pinch2) {   // grab + rotate
     if (!ST.grab) ST.grab = { x: fist.palm[0], y: fist.palm[1], rx: o.rotation.x, ry: o.rotation.y };
-    o.rotation.y = ST.grab.ry + (fist.palm[0] - ST.grab.x) * 7; o.rotation.x = ST.grab.rx + (fist.palm[1] - ST.grab.y) * 7; touched = true; ST.spin = 0;
-  } else ST.grab = null;
+    const ry = ST.grab.ry + (fist.palm[0] - ST.grab.x) * 7; ST.grabVel = (ry - o.rotation.y) / Math.max(dt, 0.008);
+    o.rotation.y = ry; o.rotation.x = ST.grab.rx + (fist.palm[1] - ST.grab.y) * 7; touched = true; ST.spin = 0;
+  } else { if (ST.grab && Math.abs(ST.grabVel || 0) > 1.5) ST.spin = Math.max(-6, Math.min(6, ST.grabVel)); ST.grab = null; ST.grabVel = 0; }
   if (pinched.length === 1 && !fist) {   // pinch: move
     const p = pinched[0].palm; if (!ST.move) ST.move = { x: p[0], y: p[1], px: o.position.x, py: o.position.y };
     o.position.x = ST.move.px + (p[0] - ST.move.x) * 6; o.position.y = ST.move.py - (p[1] - ST.move.y) * 4; touched = true;
   } else ST.move = null;
-  if (!ST.twoPalms) for (const h of hs) if (h.gesture === "Open_Palm") {   // swipe: spin
+  if (ST.spinBySwipe && !ST.twoPalms) for (const h of hs) if (h.gesture === "Open_Palm") {   // (old: swipe to spin; off)
     const prev = ST.palmX[h.side]; if (prev && now - prev.t < 200) { const vx = (h.palm[0] - prev.x) / ((now - prev.t) / 1000); if (Math.abs(vx) > 1.1) ST.spin = Math.max(-6, Math.min(6, vx * 2.2)); }
     ST.palmX[h.side] = { x: h.palm[0], t: now }; }
   if (touched) ST.lastTouch = now;
@@ -1367,7 +1468,7 @@ function holoExport() {
   const H = ST.holo; if (!H) return; const T = THREE, v = [new T.Vector3(), new T.Vector3(), new T.Vector3()], n = new T.Vector3(), e1 = new T.Vector3(), e2 = new T.Vector3();
   const name = (H.name || "hologram").replace(/[^\w ]/g, "").trim() || "hologram", out = [`solid ${name}`];
   for (const m of H.inner.children) {
-    if (!m.userData.part) continue; m.updateMatrix();
+    if (!m.userData.part) continue; const keep = m.position.clone(); if (m.userData.base) m.position.copy(m.userData.base); m.updateMatrix(); m.position.copy(keep);
     const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry, pos = g.attributes.position;
     for (let i = 0; i < pos.count; i += 3) {
       for (let k = 0; k < 3; k++) { v[k].fromBufferAttribute(pos, i + k).applyMatrix4(m.matrix); v[k].set(v[k].x, -v[k].z, v[k].y); }   // mm, Z up
@@ -1388,7 +1489,7 @@ function stLoop(now) {
   ST.raf = requestAnimationFrame(stLoop);
   const dt = Math.min(0.05, (now - (stLast || now)) / 1000); stLast = now;
   const c = $("stcam"), g = c.getContext("2d"), W = c.width, H = c.height;
-  if (now - ST.t > 600) ST.hands = [];   // tracking data went stale
+  ST.hands = stSmooth(now);
   g.save();
   if (ST.shake > 0.02) { g.translate((Math.random() - .5) * ST.shake * 26, (Math.random() - .5) * ST.shake * 26); ST.shake *= 0.86; } else ST.shake = 0;
   g.fillStyle = "#000"; g.fillRect(-40, -40, W + 80, H + 80);
@@ -1472,7 +1573,8 @@ $("ghostbar").onclick = () => { $("ghostmodal").classList.add("on"); clearTimeou
 // ======================================================================= Stark extras: vision, lighting, labels, wrist, laser, unibeam
 ST.vision = "normal"; ST.lighting = "hologram"; ST.labels = true; ST.wrist = true; ST.explode = 0; ST.uni = 0; ST.camera = true;
 const ST_VISION = {
-  normal: ["grayscale(.5) brightness(.6) contrast(1.2)", "rgba(0,70,120,.22)"],
+  normal: ["brightness(.88) contrast(1.08) saturate(1.15)", "rgba(0,40,80,.08)"],
+  tactical: ["grayscale(.5) brightness(.6) contrast(1.2)", "rgba(0,70,120,.22)"],
   night: ["grayscale(1) brightness(1.35) contrast(1.5)", "rgba(40,255,90,.32)"],
   thermal: ["sepia(1) saturate(7) hue-rotate(-28deg) contrast(1.6) brightness(.9)", "rgba(80,0,60,.12)"],
   xray: ["grayscale(1) invert(1) contrast(1.5) brightness(.75)", "rgba(60,180,255,.25)"],
@@ -1502,17 +1604,45 @@ function stDrawCamera(g, W, H) {
   if (ST.vision === "night") { g.fillStyle = "rgba(0,0,0,.18)"; for (let y = 0; y < H; y += 4) g.fillRect(0, y, W, 1); }
 }
 function stWrist(g, h) {
-  const P = h.lm.map(stPx), r = stDist(P[0], P[9]); const dx = P[0][0] - P[9][0], dy = P[0][1] - P[9][1], L = Math.hypot(dx, dy) || 1;
-  const c = [P[0][0] + dx / L * r * 0.95, P[0][1] + dy / L * r * 0.95], R = r * 0.52, now = performance.now(), s = ST.lastStats || {};
-  g.save(); g.globalCompositeOperation = "lighter"; g.strokeStyle = "rgba(120,230,255,.85)"; g.lineWidth = 2; g.shadowColor = "#29c8ff"; g.shadowBlur = 10;
-  g.beginPath(); g.arc(c[0], c[1], R, 0, 7); g.stroke();
-  for (let i = 0; i < 24; i++) { const a = i / 24 * 6.283 + now / 4000; g.beginPath(); g.arc(c[0], c[1], R * 1.18, a, a + 0.12); g.stroke(); }
-  const pct = (s.battery && s.battery.pct) || 0; g.strokeStyle = pct > 25 ? "rgba(110,255,170,.9)" : "rgba(255,90,90,.9)"; g.lineWidth = 4;
-  g.beginPath(); g.arc(c[0], c[1], R * 0.86, -1.57, -1.57 + pct / 100 * 6.283); g.stroke(); g.shadowBlur = 0;
-  g.fillStyle = "#dff9ff"; g.textAlign = "center"; g.font = `800 ${Math.max(11, R * 0.38) | 0}px Orbitron`;
-  g.fillText(new Date().toTimeString().slice(0, 5), c[0], c[1] + R * 0.05);
-  g.font = `600 ${Math.max(9, R * 0.2) | 0}px TechMono, monospace`; g.fillStyle = "#8fdcf5";
-  g.fillText(`PWR ${pct}% · CPU ${Math.round(s.cpu || 0)}%`, c[0], c[1] + R * 0.42); g.textAlign = "start"; g.restore();
+  const P = h.lm.map(stPx), w = P[0], m = P[9], r = stDist(w, m); if (r < 20) return;
+  const ang = Math.atan2(w[1] - m[1], w[0] - m[0]);              // from the knuckles down the forearm
+  const c = [w[0] + Math.cos(ang) * r * .5, w[1] + Math.sin(ang) * r * .5], R = r * .42, now = new Date(), s = ST.lastStats || {};
+  g.save(); g.translate(c[0], c[1]); g.rotate(ang - Math.PI / 2); g.scale(1, .84);   // lies on the wrist like a band
+  // strap hints
+  g.strokeStyle = "rgba(79,216,255,.25)"; g.lineWidth = R * .5;
+  g.beginPath(); g.moveTo(-R * 1.55, 0); g.lineTo(-R * 1.05, 0); g.moveTo(R * 1.05, 0); g.lineTo(R * 1.55, 0); g.stroke();
+  // glass face
+  let gr = g.createRadialGradient(-R * .3, -R * .35, R * .1, 0, 0, R);
+  gr.addColorStop(0, "rgba(60,140,190,.55)"); gr.addColorStop(.6, "rgba(6,30,52,.78)"); gr.addColorStop(1, "rgba(2,12,24,.9)");
+  g.fillStyle = gr; g.beginPath(); g.arc(0, 0, R, 0, 7); g.fill();
+  g.globalCompositeOperation = "lighter"; g.shadowColor = "#29c8ff"; g.shadowBlur = R * .25;
+  g.strokeStyle = "rgba(160,235,255,.95)"; g.lineWidth = Math.max(1.5, R * .035); g.beginPath(); g.arc(0, 0, R, 0, 7); g.stroke();
+  g.shadowBlur = 0;
+  // ticks
+  for (let i = 0; i < 60; i++) { const a = i / 60 * 6.283, L = i % 5 ? R * .05 : R * .11;
+    g.strokeStyle = i % 5 ? "rgba(120,210,240,.45)" : "rgba(210,248,255,.9)"; g.lineWidth = i % 5 ? 1 : 1.8;
+    g.beginPath(); g.moveTo(Math.sin(a) * (R * .93), -Math.cos(a) * (R * .93)); g.lineTo(Math.sin(a) * (R * .93 - L), -Math.cos(a) * (R * .93 - L)); g.stroke(); }
+  // gauges: battery (left arc), CPU (right arc)
+  const pct = (s.battery && s.battery.pct) || 0, cpu = Math.min(100, s.cpu || 0), arc = (a0, a1, v, col) => {
+    g.lineWidth = R * .07; g.strokeStyle = "rgba(255,255,255,.08)"; g.beginPath(); g.arc(0, 0, R * .74, a0, a1); g.stroke();
+    g.strokeStyle = col; g.beginPath(); g.arc(0, 0, R * .74, a0, a0 + (a1 - a0) * v / 100); g.stroke(); };
+  arc(Math.PI * .62, Math.PI * 1.38, pct, pct > 25 ? "rgba(110,255,170,.95)" : "rgba(255,110,110,.95)");
+  arc(Math.PI * 1.62, Math.PI * 2.38, cpu, "rgba(90,210,255,.95)");
+  // rotating outer data ring
+  const t = performance.now() / 3000; g.strokeStyle = "rgba(120,220,255,.6)"; g.lineWidth = 1.2;
+  for (let i = 0; i < 8; i++) { const a = t + i * .785; g.beginPath(); g.arc(0, 0, R * 1.14, a, a + .45); g.stroke(); }
+  // seconds sweep
+  const sa = (now.getSeconds() + now.getMilliseconds() / 1000) / 60 * 6.283;
+  g.strokeStyle = "rgba(255,190,90,.9)"; g.lineWidth = 1.3; g.beginPath(); g.moveTo(0, 0); g.lineTo(Math.sin(sa) * R * .84, -Math.cos(sa) * R * .84); g.stroke();
+  g.globalCompositeOperation = "source-over";
+  // text
+  g.textAlign = "center"; g.fillStyle = "#e9fbff"; g.font = `800 ${Math.max(10, R * .34) | 0}px Orbitron`;
+  g.fillText(now.toTimeString().slice(0, 5), 0, R * .1);
+  g.font = `600 ${Math.max(7, R * .13) | 0}px TechMono, monospace`; g.fillStyle = "rgba(160,225,245,.9)";
+  g.fillText(now.toDateString().slice(0, 10).toUpperCase(), 0, -R * .34);
+  g.fillText(`PWR ${pct}%   CPU ${Math.round(cpu)}%`, 0, R * .38);
+  g.fillStyle = "rgba(255,190,90,.9)"; g.fillText("MK · LXXXV", 0, R * .56);
+  g.restore();
 }
 function stLaser(g, h, now) {
   const P = h.lm.map(stPx), d = [P[8][0] - P[5][0], P[8][1] - P[5][1]], L = Math.hypot(...d) || 1, u = [d[0] / L, d[1] / L], end = [P[8][0] + u[0] * 2200, P[8][1] + u[1] * 2200];
@@ -1557,11 +1687,19 @@ function starkView(ev) {
   if (ev.reset && ST.holo) { const m = ST.holo.outer; m.rotation.set(0.3, 0, 0); m.position.set(0, 0.1, 0); m.scale.setScalar(1); ST.explodeT = 0; }
   if (ev.snapshot) setTimeout(stSnapshot, 60);
 }
-const VISIONS = ["normal", "night", "thermal", "xray", "blueprint", "off"], LIGHTS = Object.keys(ST_LIGHTS);
+const VISIONS = ["normal", "tactical", "night", "thermal", "xray", "blueprint", "off"], LIGHTS = Object.keys(ST_LIGHTS);
 $("stvision").onclick = () => starkView({ vision: VISIONS[(VISIONS.indexOf(ST.vision) + 1) % VISIONS.length] });
 $("stlight").onclick = () => starkView({ lighting: LIGHTS[(LIGHTS.indexOf(ST.lighting) + 1) % LIGHTS.length] });
 $("stsnap").onclick = () => stSnapshot();
+function stWhoosh(dir) {
+  if (!ST.audio) return; const { A } = ST.audio, n = A.sampleRate * 0.35, buf = A.createBuffer(1, n, A.sampleRate), d = buf.getChannelData(0);
+  for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.sin(Math.PI * i / n);
+  const src = A.createBufferSource(), bp = A.createBiquadFilter(), g = A.createGain(); src.buffer = buf; bp.type = "bandpass"; bp.Q.value = 1.4;
+  bp.frequency.setValueAtTime(dir === "right" ? 500 : 2400, A.currentTime); bp.frequency.exponentialRampToValueAtTime(dir === "right" ? 2400 : 500, A.currentTime + 0.3);
+  g.gain.value = 0.35; src.connect(bp); bp.connect(g); g.connect(A.destination); src.start();
+}
 function stGesture2(e) {
+  if (e.gesture === "swipe_left" || e.gesture === "swipe_right") { stWhoosh(e.gesture.slice(6)); return; }
   if (["hologram", "molecule", "graph"].includes(ST.mode) && e.gesture === "ILoveYou") starkView({ lighting: LIGHTS[(LIGHTS.indexOf(ST.lighting) + 1) % LIGHTS.length] });
   if (ST.mode === "physics") { if (e.gesture === "Thumb_Up") { PH.g = !PH.g; stToast(PH.g ? "GRAVITY ON" : "ZERO G"); } if (e.gesture === "Thumb_Down") { physInit(PH.preset); stToast("RESET"); } }
   if (ST.mode === "molecule" && e.gesture === "Thumb_Down") { ST.explodeT = 0; }
@@ -1596,10 +1734,10 @@ function molBuild() {
   const base = M.atoms.map(t => new T.Vector3(t[1] - cx, t[2] - cy, t[3] - cz)), ext = Math.max(...base.map(v => v.length()), 1);
   const k = 1.35 / ext; ST.mol = { atoms: [], bonds: [], base: base.map(v => v.clone().multiplyScalar(k)), k };
   const sph = new T.SphereGeometry(1, 28, 18);
-  M.atoms.forEach((t, i) => { const e = el(t[0]); const m = new T.Mesh(sph, new T.MeshPhongMaterial({ color: e[3], shininess: 90, emissive: new T.Color(e[3]).multiplyScalar(.12), transparent: true }));
+  M.atoms.forEach((t, i) => { const e = el(t[0]); const m = new T.Mesh(sph, new T.MeshPhysicalMaterial({ color: e[3], roughness: .22, metalness: .08, clearcoat: 1, clearcoatRoughness: .12, emissive: new T.Color(e[3]).multiplyScalar(.12), transparent: true }));
     m.scale.setScalar(Math.max(.18, e[4] * .42) * k); m.position.copy(ST.mol.base[i]); m.userData = { kind: "atom", i }; H.mol.add(m); ST.mol.atoms.push(m); });
   const cyl = new T.CylinderGeometry(1, 1, 1, 14);
-  M.bonds.forEach(([a, b, o]) => { for (let j = 0; j < Math.min(o, 3); j++) { const m = new T.Mesh(cyl, new T.MeshPhongMaterial({ color: 0xb8c4cc, shininess: 60, transparent: true }));
+  M.bonds.forEach(([a, b, o]) => { for (let j = 0; j < Math.min(o, 3); j++) { const m = new T.Mesh(cyl, new T.MeshPhysicalMaterial({ color: 0xc8d4dc, roughness: .3, metalness: .6, clearcoat: .6, transparent: true }));
     m.userData = { kind: "bond", a, b, off: o === 1 ? 0 : (j - (Math.min(o, 3) - 1) / 2) * 0.09 * k * 2.2 }; H.mol.add(m); ST.mol.bonds.push(m); } });
   ST.explode = 0; ST.explodeT = 0; molLayout(); applyLighting(ST.lighting); ST.labels = n <= 60;
   const counts = {}; M.atoms.forEach(t => counts[t[0]] = (counts[t[0]] || 0) + 1);
@@ -1607,39 +1745,84 @@ function molBuild() {
     Object.entries(counts).map(([s, c]) => `<span style="color:${el(s)[3]}">●</span> ${s}×${c}`).join("  ") + `<br><span style="color:#6fc9e6">${esc((M.iupac || "").slice(0, 60))}</span>`;
   $("stinfo").innerHTML = ST.molInfo;
 }
-function molLayout() {
-  const T = THREE, D = ST.mol; if (!D) return; const f = 1 + ST.explode * 0.42, up = new T.Vector3(0, 1, 0);
-  D.atoms.forEach((m, i) => m.position.copy(D.base[i]).multiplyScalar(f));
-  for (const b of D.bonds) { const { a, b: bb, off } = b.userData, pa = D.atoms[a].position, pb = D.atoms[bb].position, dir = pb.clone().sub(pa), len = dir.length();
-    b.visible = ST.explode < 0.35; if (!b.visible) continue;
+function molLayout() {   // bonds follow their atoms; hidden once the atoms are split apart
+  const T = THREE, D = ST.mol; if (!D) return; const up = new T.Vector3(0, 1, 0), show = ST.explode < 0.3;
+  for (const b of D.bonds) { b.visible = show; if (!show) continue;
+    const { a, b: bb, off } = b.userData, pa = D.atoms[a].position, pb = D.atoms[bb].position, dir = pb.clone().sub(pa), len = dir.length();
     const side = dir.clone().cross(new T.Vector3(0, 0, 1)); if (side.lengthSq() < 1e-6) side.set(1, 0, 0); side.normalize().multiplyScalar(off);
     b.position.copy(pa).add(pb).multiplyScalar(.5).add(side); b.quaternion.setFromUnitVectors(up, dir.normalize()); b.scale.set(.028 * D.k * 2.2, len, .028 * D.k * 2.2); }
 }
+function molGrid() {   // the aligned arrangement: one row per element (carbon first, hydrogen last), evenly spaced
+  const D = ST.mol, A = ST.molSpec.atoms, groups = {};
+  A.forEach((t, i) => (groups[t[0]] = groups[t[0]] || []).push(i));
+  const order = Object.keys(groups).sort((a, b) => (a === "C" ? -1 : b === "C" ? 1 : a === "H" ? 1 : b === "H" ? -1 : groups[b].length - groups[a].length));
+  const rows = []; for (const el of order) { const ids = groups[el]; for (let k = 0; k < ids.length; k += 12) rows.push({ el, ids: ids.slice(k, k + 12), n: ids.length, first: k === 0 }); }
+  const gap = Math.min(.5, 2.6 / Math.max(rows.length, 1)), grid = new Array(A.length);
+  rows.forEach((row, ri) => { const sp = Math.min(.36, 2.7 / Math.max(row.ids.length, 1)), y = ((rows.length - 1) / 2 - ri) * gap;
+    row.ids.forEach((id, j) => grid[id] = new THREE.Vector3((j - (row.ids.length - 1) / 2) * sp, y, 0)); row.y = y; row.x0 = -((row.ids.length - 1) / 2) * sp; });
+  D.grid = grid; D.rows = rows;
+}
+function molAnimate(dt) {
+  const D = ST.mol, H = ST.holo; if (ST.mode !== "molecule" || !D) return;
+  if (!D.grid) molGrid();
+  if (ST.explodeT !== undefined) ST.explode += (ST.explodeT - ST.explode) * Math.min(1, dt * 16);
+  const e = ST.explode, split = 1 + Math.min(e, 1) * .85, s = Math.max(0, Math.min(1, e - 1)), sm = s * s * (3 - 2 * s);
+  const tgt = new THREE.Vector3(), k = Math.min(1, dt * 13);
+  D.atoms.forEach((m, i) => { tgt.copy(D.base[i]).multiplyScalar(split); if (sm > 0) tgt.lerp(D.grid[i], sm); m.position.lerp(tgt, k); });
+  molLayout();
+  if (sm > .5 && !ST.grab && H) {   // aligned: turn to face you, centred
+    const o = H.outer, q = Math.min(1, dt * 5); o.rotation.x += (0 - o.rotation.x) * q; o.rotation.y += (0 - o.rotation.y) * q; o.position.lerp(new THREE.Vector3(0, 0, 0), q); ST.spin = 0; }
+}
 function molInteract(now) {
   if (ST.mode !== "molecule" || !ST.mol) { ST.twoPalms = false; return; }
-  const open = ST.hands.filter(h => h.gesture === "Open_Palm"); ST.twoPalms = open.length >= 2;
-  if (ST.twoPalms) { const d = stDist(open[0].palm, open[1].palm); if (!ST.split) ST.split = { d, e: ST.explode }; ST.explodeT = Math.max(0, Math.min(3, ST.split.e + (d - ST.split.d) * 5)); }
-  else ST.split = null;
-  if (ST.explodeT !== undefined && Math.abs(ST.explodeT - ST.explode) > 0.002) { ST.explode += (ST.explodeT - ST.explode) * 0.15; molLayout(); }
+  const open = ST.hands.filter(h => h.gesture === "Open_Palm" || (h.gesture === "None" && !h.pinch));
+  ST.twoPalms = open.length >= 2 && ST.hands.length >= 2;
+  if (ST.twoPalms) {   // both hands: pull apart to split, further to align; push together to reassemble
+    const d = stDist(open[0].palm, open[1].palm); if (!ST.split) ST.split = { d, e: ST.explodeT ?? ST.explode };
+    ST.explodeT = Math.max(0, Math.min(2.2, ST.split.e + (d - ST.split.d) * 9));
+  } else ST.split = null;
   const pt = ST.hands.find(h => h.gesture === "Pointing_Up");
-  if (pt) { const tip = stPx(pt.lm[8]); let best = -1, bd = 55; ST.mol.atoms.forEach((m, i) => { const s = stProject(m); if (s && stDist(s, tip) < bd) { bd = stDist(s, tip); best = i; } });
+  if (pt) { const tip = stPx(pt.lm[8]); let best = -1, bd = 60; ST.mol.atoms.forEach((m, i) => { const s2 = stProject(m); if (s2 && stDist(s2, tip) < bd) { bd = stDist(s2, tip); best = i; } });
     if (best >= 0 && best !== ST.sel) { ST.sel = best; const t = ST.molSpec.atoms[best], e = el(t[0]); const nb = ST.molSpec.bonds.filter(b => b[0] === best || b[1] === best).length;
       $("stinfo").innerHTML = `<b>${e[0].toUpperCase()} (${t[0]})</b>ATOMIC NO. ${e[1]} · ${e[2]} U<br>ELECTRONEGATIVITY ${e[5] || "—"}<br>BONDS ${nb} · COVALENT R ${e[4]} Å<br><span style="color:#6fc9e6">atom #${best + 1} of ${ST.molSpec.atoms.length} · 👎 to rejoin</span>`; stBlip(); } }
   else if (ST.sel !== undefined && ST.sel >= 0 && now - (ST.selT || 0) > 4000) { ST.sel = -1; $("stinfo").innerHTML = ST.molInfo; }
   if (pt) ST.selT = now;
-  ST.mol.atoms.forEach((m, i) => { const sel = i === ST.sel; m.material.emissive.set(sel ? 0x66ddff : 0x000000); if (!sel) m.material.emissive.set(new THREE.Color(el(ST.molSpec.atoms[i][0])[3]).multiplyScalar(.12)); });
+  ST.mol.atoms.forEach((m, i) => { const col = new THREE.Color(el(ST.molSpec.atoms[i][0])[3]); m.material.emissive.copy(i === ST.sel ? new THREE.Color(0x66ddff) : col.multiplyScalar(.12)); });
+}
+function holoSplitParts(dt) {   // holograms: pull both hands apart for an exploded view of the parts
+  const H = ST.holo; if (ST.mode !== "hologram" || !H) return;
+  const parts = H.inner.children.filter(m => m.userData.part); if (!parts.length) return;
+  parts.forEach(m => { if (!m.userData.base) m.userData.base = m.position.clone(); });
+  const open = ST.hands.filter(h => h.gesture === "Open_Palm" || (h.gesture === "None" && !h.pinch));
+  if (open.length >= 2 && ST.hands.length >= 2) { const d = stDist(open[0].palm, open[1].palm); if (!ST.psplit) ST.psplit = { d, e: ST.pexpT || 0 };
+    ST.pexpT = Math.max(0, Math.min(1.6, ST.psplit.e + (d - ST.psplit.d) * 6)); ST.twoPalms = true; } else { ST.psplit = null; }
+  ST.pexp = (ST.pexp || 0) + ((ST.pexpT || 0) - (ST.pexp || 0)) * Math.min(1, dt * 14);
+  const c = parts.reduce((a, m) => a.add(m.userData.base), new THREE.Vector3()).multiplyScalar(1 / parts.length), k = Math.min(1, dt * 13);
+  parts.forEach((m, i) => { const d = m.userData.base.clone().sub(c); if (d.length() < 1e-3) d.set(0, 1, 0).multiplyScalar(10 + i * 4);
+    m.position.lerp(m.userData.base.clone().add(d.multiplyScalar(ST.pexp * 1.2)), k); });
 }
 function stProject(obj) { const H = ST.holo; if (!H) return null; const v = new THREE.Vector3(); obj.getWorldPosition(v); v.project(H.cam);
   if (v.z > 1) return null; return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; }
 function stLabels(now) {
   const c = $("stlab"), g = c.getContext("2d"); g.clearRect(0, 0, c.width, c.height);
-  if (ST.mode === "molecule" && ST.mol && ST.labels) { g.font = "700 12px Orbitron"; g.textAlign = "center";
-    ST.mol.atoms.forEach((m, i) => { const s = stProject(m); if (!s) return; const sym = ST.molSpec.atoms[i][0]; if (sym === "H" && ST.mol.atoms.length > 30 && i !== ST.sel) return;
-      g.fillStyle = i === ST.sel ? "#ffffff" : "rgba(220,245,255,.9)"; g.shadowColor = "#000"; g.shadowBlur = 4; g.fillText(sym, s[0], s[1] - 10); });
-    if (ST.sel >= 0 && ST.mol.atoms[ST.sel]) { const s = stProject(ST.mol.atoms[ST.sel]); if (s) { g.strokeStyle = "#66ddff"; g.lineWidth = 2; g.beginPath(); g.arc(s[0], s[1], 26 + Math.sin(now / 150) * 3, 0, 7); g.stroke(); } }
-    g.shadowBlur = 0; g.textAlign = "start"; }
-  if (ST.mode === "graph" && ST.surfAxes && ST.labels) { g.font = "600 12px TechMono, monospace"; g.fillStyle = "#bff4ff";
-    for (const [obj, txt] of ST.surfAxes) { const s = stProject(obj); if (s) g.fillText(txt, s[0] + 6, s[1]); } }
+  const pill = (x, y, txt, hot) => { g.font = "700 10px Orbitron"; const w = g.measureText(txt).width + 12;
+    g.fillStyle = hot ? "rgba(102,221,255,.9)" : "rgba(4,24,40,.7)"; g.strokeStyle = "rgba(140,230,255,.7)"; g.lineWidth = 1;
+    g.beginPath(); g.roundRect(x - w / 2, y - 9, w, 16, 8); g.fill(); g.stroke(); g.fillStyle = hot ? "#001018" : "#e6faff"; g.textAlign = "center"; g.fillText(txt, x, y + 3); g.textAlign = "start"; };
+  if (ST.mode === "molecule" && ST.mol && ST.labels !== false) {
+    const many = ST.mol.atoms.length > 30 && ST.explode < 1.2;
+    ST.mol.atoms.forEach((m, i) => { const s2 = stProject(m); if (!s2) return; const sym = ST.molSpec.atoms[i][0];
+      if (many && sym === "H" && i !== ST.sel) return; pill(s2[0], s2[1] - 18, sym, i === ST.sel); });
+    if (ST.explode > 1.4 && ST.mol.rows && ST.holo) {   // aligned: a header for each element row
+      const a = Math.min(1, (ST.explode - 1.4) / .4); g.globalAlpha = a;
+      for (const row of ST.mol.rows) { if (!row.first) continue; const v = new THREE.Vector3(row.x0 - .35, row.y, 0); ST.holo.mol.localToWorld(v); v.project(ST.holo.cam);
+        const x = (v.x + 1) / 2 * innerWidth, y = (1 - v.y) / 2 * innerHeight, e2 = el(row.el);
+        g.font = "800 12px Orbitron"; g.textAlign = "right"; g.fillStyle = e2[3] === "#ffffff" ? "#e6faff" : e2[3]; g.shadowColor = "#000"; g.shadowBlur = 6;
+        g.fillText(`${e2[0].toUpperCase()} ×${row.n}`, x, y + 4); g.shadowBlur = 0; g.textAlign = "start"; }
+      g.globalAlpha = 1; }
+    if (ST.sel >= 0 && ST.mol.atoms[ST.sel]) { const s2 = stProject(ST.mol.atoms[ST.sel]); if (s2) { g.strokeStyle = "#66ddff"; g.lineWidth = 2; g.beginPath(); g.arc(s2[0], s2[1], 26 + Math.sin(now / 150) * 3, 0, 7); g.stroke(); } }
+  }
+  if (ST.mode === "graph" && ST.surfAxes && ST.labels !== false) { g.font = "600 12px TechMono, monospace"; g.fillStyle = "#bff4ff";
+    for (const [obj, txt] of ST.surfAxes) { const s2 = stProject(obj); if (s2) g.fillText(txt, s2[0] + 6, s2[1]); } }
 }
 
 // ======================================================================= 3D graphs
@@ -1751,6 +1934,42 @@ function stEnterMode() {
   if (m === "graph") { surfBuild(); if (ST.holo.surf) ST.holo.surf.visible = true; if (!ST.surfSpec) $("stinfo").innerHTML = "<b>3D GRAPHS</b>Ask: \"plot sin(x)*cos(y)\""; }
   if (m === "physics" && (PH.pending || !PH.balls.length && !PH.pend.length)) physInit(PH.preset);
 }
+
+// ======================================================================= contact picker
+let cpTimer = 0;
+function contactsEvent(ev) {
+  $("cptitle").textContent = ev.title || "Contacts";
+  $("cplist").innerHTML = (ev.items || []).map(c => `<div class="cp-i" data-name="${esc(c.name)}"><div class="cp-n">${c.n}</div>
+    <div class="cp-av">${esc((c.name || "?").trim().split(/\s+/).map(w => w[0]).slice(0, 2).join("").toUpperCase())}</div>
+    <div class="cp-t"><b>${esc(c.name)}</b><span>${esc(c.detail || "")}${c.source === "google" ? " · Google" : c.source === "saved" ? " · saved" : ""}</span></div></div>`).join("");
+  document.querySelectorAll("#cplist .cp-i").forEach(el => el.onclick = () => {
+    el.classList.add("picked"); send({ cmd: "contact_pick", name: el.dataset.name }); setTimeout(closeContacts, 700); });
+  $("cpick").classList.add("on"); clearTimeout(cpTimer); cpTimer = setTimeout(closeContacts, 120000);
+}
+function closeContacts() { $("cpick").classList.remove("on"); clearTimeout(cpTimer); }
+$("cpx").onclick = closeContacts;
+
+// ======================================================================= AI call bar
+let cbStart = 0, cbTick = 0;
+function callStatus(ev) {
+  const bar = $("callbar");
+  if (!ev.active) { bar.classList.remove("on", "live"); clearInterval(cbTick); return; }
+  bar.classList.add("on");
+  const live = ev.state === "connected"; bar.classList.toggle("live", live);
+  $("cbtext").textContent = (live ? "ON CALL WITH " : "CALLING ") + String(ev.name || "").toUpperCase() + (live ? "" : "…");
+  if (live && !cbStart) { cbStart = Date.now(); }
+  if (!live) { cbStart = 0; $("cbtime").textContent = ""; }
+  clearInterval(cbTick);
+  cbTick = setInterval(() => { if (!cbStart) return; const s = Math.floor((Date.now() - cbStart) / 1000);
+    $("cbtime").textContent = `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`; }, 500);
+}
+$("cbend").onclick = () => { send({ cmd: "call_end" }); $("cbtext").textContent = "HANGING UP…"; };
+
+// ======================================================================= confirmation box
+function confirmEvent(ev) { $("cftext").textContent = ev.text || ""; $("confirmbox").classList.add("on"); }
+function confirmClose() { $("confirmbox").classList.remove("on"); }
+$("cfyes").onclick = () => { send({ cmd: "confirm_answer", value: "yes" }); confirmClose(); };
+$("cfno").onclick = () => { send({ cmd: "confirm_answer", value: "no" }); confirmClose(); };
 
 function applyLayout(l) {   // JARVIS rearranges its own HUD ("move the calendar down")
   const cols = { left: document.querySelector(".col.left"), right: document.querySelector(".col.right") };

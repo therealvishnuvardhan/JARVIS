@@ -20,7 +20,7 @@ def stark_mode(action: Literal["on", "off", "switch_mode"],
     Modes: repulsor (open palm charges a repulsor in their hand, push the palm forward to fire), draw (pinch
     to draw in the air; thumbs-up sends it to the whiteboard), hologram (grab, rotate, resize a 3D model with
     their hands; thumbs-up exports an STL for 3D printing), mouse (control the Windows cursor with a finger,
-    pinch to click). Holding a victory sign also cycles modes. Use for "turn on Stark mode", "repulsors",
+    pinch to click). Swiping two fingers (✌) left/right switches to the previous/next mode. Use for "turn on Stark mode", "repulsors",
     "let me draw in the air", "air mouse", "stop Stark mode".
 
     Args:
@@ -44,7 +44,7 @@ def stark_mode(action: Literal["on", "off", "switch_mode"],
             "hologram": "Make a fist to grab and rotate, pinch to move, pinch both hands to resize, thumbs-up "
                         "to export for 3D printing.",
             "mouse": "Your index finger is the cursor; pinch to click, hold the pinch to drag, fist to scroll."}
-    return f"Stark mode {res}, {mode} mode. {tips[mode]} Hold a victory sign to switch modes."
+    return f"Stark mode {res}, {mode} mode. {tips[mode]} Swipe two fingers left or right to switch modes."
 
 
 @tool()
@@ -106,6 +106,20 @@ def ghost_protocol(action: Literal["engage", "disengage", "status"]) -> str:
     if action == "disengage":
         return ghost.PROTOCOL.disengage()
     return ghost.PROTOCOL.status()
+
+
+@tool()
+def list_cameras() -> str:
+    """List the webcams connected right now (number + resolution) and which one JARVIS uses. To switch, use
+    change_setting(camera, "<number>") or "auto" (auto prefers a plugged-in external/USB webcam)."""
+    from jarvis import camera
+    cams = camera.probe(force=True)
+    if not cams:
+        return "No camera responds. Check it's plugged in and allowed in Windows Settings > Privacy > Camera."
+    chosen = camera.choose()
+    return "\n".join(f"Camera {c['index']}: {c['width']}x{c['height']}" + ("  <- in use" if c["index"] == chosen else "")
+                     for c in cams) + ("\n(With more than one, the highest number is usually the external USB webcam.)"
+                                        if len(cams) > 1 else "")
 
 
 SOUND_EXTS = (".mp3", ".wav", ".ogg", ".m4a")

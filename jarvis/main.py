@@ -273,6 +273,10 @@ def _after_request(cfg: Config, agent: Agent, ledger: CostLedger) -> None:
 
 
 def run() -> None:
+    import faulthandler
+    from jarvis.config import DATA_DIR
+    (DATA_DIR / "logs").mkdir(parents=True, exist_ok=True)
+    faulthandler.enable(open(DATA_DIR / "logs" / "crash.log", "a", encoding="utf-8"))   # hard crashes leave a trace
     parser = argparse.ArgumentParser(prog="jarvis", description="J.A.R.V.I.S. personal assistant")
     parser.add_argument("--voice", action="store_true", help="talk to JARVIS: say 'Hey JARVIS' to wake it")
     parser.add_argument("--mic-test", action="store_true", help="check the microphone, wake word, clap and voice ID")
@@ -559,6 +563,14 @@ def run() -> None:
         state["gestures"] = set_gestures
         from jarvis import stark
         stark.GESTURE_WATCHER = gestures   # shares the camera: paused while Stark mode is on
+        from jarvis import phonecall
+        phonecall.STT = voice.stt          # AI calls reuse the loaded Whisper
+        phonecall.SPEAKER = voice.speaker  # ...and know JARVIS's own voice, so it's never taken for the caller
+        phonecall.restore_leftovers()      # unmute apps if JARVIS stopped in the middle of a call
+        # tapping a contact on the HUD answers JARVIS's "which one?" as if you'd said it
+        bus.subscribe(lambda ev: voice.inject(f"I mean the contact {ev['name']}.") if ev["type"] == "contact_pick" else None)
+        # tapping YES / NO on the HUD answers a confirmation, exactly like saying it
+        bus.subscribe(lambda ev: voice.injected.put(ev["value"]) if ev["type"] == "confirm_answer" else None)
         tray = Tray(on_wake=lambda: voice.trigger("tray"), on_quit=quit_jarvis, on_pause=set_paused,
                     toggles=[("Gesture wake (camera)", lambda: gestures.running, set_gestures)])
         try:
@@ -662,8 +674,9 @@ def run() -> None:
             def still_working() -> None:  # long silence while busy: say so, at most twice
                 said = 0
                 while not done.wait(1.0) and said < 2:
-                    if voice.confirming:   # waiting for the user's yes/no: stay quiet
-                        state["active"] = time.monotonic()
+                    from jarvis import phonecall
+                    if voice.confirming or phonecall.ACTIVE.is_set():   # waiting for a yes/no, or on an AI call:
+                        state["active"] = time.monotonic()           # no "still working" lines in the room
                         continue
                     if time.monotonic() - state["active"] > 14 and not voice.speaker.speaking:
                         voice.progress("still")

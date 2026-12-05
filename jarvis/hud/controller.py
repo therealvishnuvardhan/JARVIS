@@ -71,6 +71,13 @@ class HudController:
                 threading.Thread(target=stark.ENGINE.stop, daemon=True).start()
             elif msg.get("mode") in stark.MODES:
                 stark.ENGINE.set_mode(msg["mode"])
+        elif msg.get("cmd") == "confirm_answer" and msg.get("value") in ("yes", "no"):   # YES / NO tapped
+            bus.emit("confirm_answer", value=msg["value"])
+        elif msg.get("cmd") == "call_end":   # the HUD's hang-up button during an AI call
+            from jarvis import phonecall
+            phonecall.ABORT.set()
+        elif msg.get("cmd") == "contact_pick" and msg.get("name"):   # tapped a contact card on the HUD
+            bus.emit("contact_pick", name=str(msg["name"])[:80])
         elif msg.get("cmd") == "stark_drawing" and msg.get("svg"):   # 👍 in draw mode
             from jarvis.tools import board
             res = board.whiteboard_draw(str(msg["svg"]), caption="Drawn in the air")
@@ -129,6 +136,16 @@ class HudController:
                 self.board_open = self.workspace_open = False
                 self.window.hide()
             else:
+                self.window.show()
+            return
+        if t == "call_status" and ev.get("active") and ev.get("state") == "ringing":   # show the call bar
+            self._cancel_hide()
+            if not (self.focus_mode and user_busy()):
+                self.window.show()
+            return
+        if t == "contacts":   # the contact picker needs to be seen (unless the user is in a game/meeting)
+            self._cancel_hide()
+            if not (self.focus_mode and user_busy()):
                 self.window.show()
             return
         if t == "ghost":   # lockdown: the red HUD stays on screen until it's disengaged

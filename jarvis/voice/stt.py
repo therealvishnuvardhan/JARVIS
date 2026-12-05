@@ -13,15 +13,43 @@ log = logging.getLogger(__name__)
 os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")  # Windows without Developer Mode; harmless
 os.environ.setdefault("HF_HUB_VERBOSITY", "error")
 
-# Words that help Whisper spell the names you'll say most.
-PROMPT = "Antigravity, WhatsApp, Discord, Vercel, GitHub, Chrome, Spotify, YouTube."
+# Words that help Whisper spell the names you'll say most (your contacts' names are added at start-up).
+PROMPT = ("Jarvis, Stark mode, Ghost Protocol, Antigravity, WhatsApp, Discord, Vercel, GitHub, Chrome, Spotify, "
+          "YouTube.")
 _PROMPT_WORDS = {w.lower() for w in PROMPT.replace(",", " ").replace(".", " ").split()}
+
+
+def contact_prompt(limit: int = 40) -> str:
+    """The hint list plus the first names of your contacts, so "call Chinmay" isn't heard as "call chairman"."""
+    global _PROMPT_WORDS
+    try:
+        import json
+        from jarvis.comms.contacts import CACHE_FILE
+        from jarvis.config import DATA_DIR
+        names: list[str] = []
+        for f in (DATA_DIR / "contacts.json", CACHE_FILE):
+            if f.exists():
+                data = json.loads(f.read_text(encoding="utf-8"))
+                items = data.values() if isinstance(data, dict) else data
+                for c in items:
+                    n = (c.get("name") if isinstance(c, dict) else str(c)) or ""
+                    first = n.split()[0].strip(",.") if n.split() else ""
+                    if first.isalpha() and len(first) > 2 and first.lower() not in {x.lower() for x in names}:
+                        names.append(first)
+        if not names:
+            return PROMPT
+        prompt = PROMPT[:-1] + ", " + ", ".join(names[:limit]) + "."
+        _PROMPT_WORDS |= {w.lower() for w in names[:limit]}
+        return prompt
+    except Exception:
+        log.debug("couldn't add contact names to the speech hints", exc_info=True)
+        return PROMPT
 
 
 def echoes_prompt(text: str) -> bool:
     """On noise, Whisper sometimes just repeats its hint list back ("Antigravity, WhatsApp, Google…")."""
     words = [w.strip(".,!?").lower() for w in text.split() if w.strip(".,!?")]
-    hits = sum(1 for w in words if w in _PROMPT_WORDS)
+    hits = sum(1 for w in words if w in _PROMPT_WORDS and w not in ("jarvis", "hey"))
     return hits >= 2 and hits >= len([w for w in words if w not in ("jarvis", "hey")]) * 0.5
 # Whisper sometimes "hears" these in silence or noise.
 HALLUCINATIONS = {"", "you", "thank you", "thank you.", "thanks for watching!", "thanks for watching.", "bye.", "."}
@@ -58,13 +86,17 @@ class Transcriber:
         self.model = _load(WhisperModel, cpu_model, device="cpu", compute_type="int8")
         self.name = cpu_model
 
-    def _run(self, audio: np.ndarray):
-        segments, _ = self.model.transcribe(audio, language="en", beam_size=1, initial_prompt=PROMPT,
+    prompt = PROMPT
+
+    def _run(self, audio: np.ndarray, beam: int = 1):
+        segments, _ = self.model.transcribe(audio, language="en", beam_size=beam, initial_prompt=self.prompt,
                                             condition_on_previous_text=False, vad_filter=False)
         return list(segments)
 
-    def transcribe(self, audio: np.ndarray) -> str:
-        segments = [s for s in self._run(audio) if s.no_speech_prob < 0.6]
+    def transcribe(self, audio: np.ndarray, careful: bool = False) -> str:
+        """careful = beam search (a few more ms on the GPU): for requests, where a misheard word matters."""
+        beam = 5 if careful and self.device == "cuda" else 1
+        segments = [s for s in self._run(audio, beam) if s.no_speech_prob < 0.6]
         text = " ".join(s.text.strip() for s in segments).strip()
         return "" if text.lower() in HALLUCINATIONS or echoes_prompt(text) else text
 

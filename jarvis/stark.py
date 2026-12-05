@@ -1,6 +1,6 @@
 """Stark mode: the webcam watches your hands, and the HUD turns them into Iron Man tech.
 
-Modes (say them, or hold a ✌ for a second to cycle):
+Modes (say them, or swipe two fingers ✌ left/right to go to the previous/next one):
   repulsor  - an open palm charges a repulsor in your hand; push your palm toward the camera to fire it
   draw      - pinch (thumb + index) to draw in the air; 👍 sends the drawing to the whiteboard, 👎 undoes,
               hold a fist to clear
@@ -51,6 +51,38 @@ class Hand:
         if self.count >= 3 and gesture != self.stable:
             self.stable, self.since = gesture, time.monotonic()
             return gesture
+        return None
+
+
+SWIPE_MODES = ("repulsor", "draw", "hologram", "molecule", "graph", "physics")   # air mouse: by voice/button only
+
+
+class SwipeDetector:
+    """Spots a deliberate swipe: two fingers up (✌) sweeping at least ~22% of the camera's width sideways in under
+    half a second, mostly horizontally. Other gestures (open palms splitting a molecule, fists, pinches) never count."""
+    MIN_DX, MAX_T, COOLDOWN = 0.22, 0.5, 0.9
+
+    def __init__(self) -> None:
+        self.track: dict[str, list[tuple[float, float, float]]] = {}
+        self.cool_until = 0.0
+
+    def update(self, side: str, t: float, x: float, y: float, open_now: bool, open_stable: bool) -> str | None:
+        tr = self.track.setdefault(side, [])
+        if not open_now:
+            tr.clear()
+            return None
+        if not tr and not open_stable:   # a swipe has to start from a clear ✌
+            return None
+        tr.append((t, x, y))
+        while tr and t - tr[0][0] > self.MAX_T:
+            tr.pop(0)
+        if t < self.cool_until or len(tr) < 3:
+            return None
+        dx, dy = tr[-1][1] - tr[0][1], tr[-1][2] - tr[0][2]
+        if abs(dx) >= self.MIN_DX and abs(dy) <= 0.6 * abs(dx):
+            tr.clear()
+            self.cool_until = t + self.COOLDOWN
+            return "right" if dx > 0 else "left"
         return None
 
 
@@ -155,13 +187,21 @@ class StarkMode:
             import mediapipe as mp
             from mediapipe.tasks.python import BaseOptions, vision
             from jarvis.voice.gestures import MODEL
-            rec = vision.GestureRecognizer.create_from_options(vision.GestureRecognizerOptions(
-                base_options=BaseOptions(model_asset_path=str(MODEL)), running_mode=vision.RunningMode.VIDEO,
-                num_hands=2, min_hand_detection_confidence=0.6, min_hand_presence_confidence=0.5,
-                min_tracking_confidence=0.5))
+            from jarvis.camera import choose
+
+            def make_rec():
+                return vision.GestureRecognizer.create_from_options(vision.GestureRecognizerOptions(
+                    base_options=BaseOptions(model_asset_path=str(MODEL)), running_mode=vision.RunningMode.VIDEO,
+                    num_hands=2, min_hand_detection_confidence=0.6, min_hand_presence_confidence=0.5,
+                    min_tracking_confidence=0.5))
+            rec = make_rec()
+            self.camera = choose()
             cap = cv2.VideoCapture(self.camera, cv2.CAP_DSHOW)
-            cap.set(cv2.CAP_PROP_FRAME_WIDTH, 960)
-            cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 540)
+            cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))   # lets the camera run at full speed
+            cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
+            cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 360)
+            cap.set(cv2.CAP_PROP_FPS, 60)
+            cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)     # no queue of stale frames = no lag behind your hand
             if not cap.isOpened() or not cap.read()[0]:
                 self.error = "I can't open the camera. Is another app using it, or is it blocked in privacy settings?"
                 self._ready.set()
@@ -176,17 +216,49 @@ class StarkMode:
         hands: dict[str, Hand] = {}
         mouse: AirMouse | None = None
         t0, last_emit, frames, fps_t, fps = time.monotonic(), 0.0, 0, time.monotonic(), 0.0
-        victory_since = 0.0
+        swipe = SwipeDetector()
+        # A grabber thread keeps only the newest camera frame; tracking always works on "now", never a backlog.
+        latest: dict = {"frame": None, "n": 0}
+        fresh = threading.Event()
+
+        def grab() -> None:
+            while not self._stop.is_set():
+                ok, f = cap.read()
+                if ok:
+                    latest["frame"], latest["n"] = f, latest["n"] + 1
+                    fresh.set()
+                else:
+                    time.sleep(0.02)
+        threading.Thread(target=grab, daemon=True, name="stark-cam").start()
+        seen_n, last_ts, errors = 0, -1, 0
         try:
             while not self._stop.is_set():
-                ok, frame = cap.read()
-                if not ok:
-                    time.sleep(0.05)
+                if not fresh.wait(0.5):
                     continue
+                fresh.clear()
+                frame, n = latest["frame"], latest["n"]
+                if frame is None or n == seen_n:
+                    continue
+                seen_n = n
+                if frame.shape[1] != 640:
+                    frame = cv2.resize(frame, (640, 360))
                 frame = cv2.flip(frame, 1)    # mirror: move your right hand right, it moves right on screen
                 rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-                res = rec.recognize_for_video(mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb),
-                                              int((time.monotonic() - t0) * 1000))
+                ts = max(last_ts + 1, int((time.monotonic() - t0) * 1000))   # must strictly increase
+                last_ts = ts
+                try:
+                    res = rec.recognize_for_video(mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb), ts)
+                    errors = 0
+                except Exception:
+                    errors += 1   # one bad frame must never kill tracking
+                    log.warning("stark: frame skipped (%d)", errors, exc_info=errors == 1)
+                    if errors >= 5:   # keeps failing: rebuild the recogniser and carry on
+                        try:
+                            rec.close()
+                        except Exception:
+                            pass
+                        rec, t0, last_ts, errors = make_rec(), time.monotonic(), 0, 0
+                    continue
                 now = time.monotonic()
                 out, events, seen = [], [], set()
                 for i, lms in enumerate(res.hand_landmarks or []):
@@ -212,15 +284,18 @@ class StarkMode:
                 for gone in set(hands) - seen:
                     del hands[gone]
 
-                # ✌ held for ~0.9 s cycles the mode
-                if any(h["gesture"] == "Victory" for h in out):
-                    victory_since = victory_since or now
-                    if now - victory_since > 0.9:
-                        self.mode = MODES[(MODES.index(self.mode) + 1) % len(MODES)]
+                # Two fingers up (✌) swiped left or right switches mode (right = next, left = previous)
+                for h in out:
+                    sw = swipe.update(h["side"], now, h["lm"][8][0], h["lm"][8][1],
+                                      hands[h["side"]].raw in ("Victory", "None") and not h["pinch"],
+                                      hands[h["side"]].raw == "Victory" or h["gesture"] == "Victory")
+                    if sw:
+                        cyc = SWIPE_MODES
+                        i = cyc.index(self.mode) if self.mode in cyc else -1
+                        self.mode = cyc[(i + (1 if sw == "right" else -1)) % len(cyc)]
+                        events.append({"hand": h["side"], "gesture": f"swipe_{sw}"})
                         self._state()
-                        victory_since = now + 1.5     # don't immediately cycle again
-                else:
-                    victory_since = 0.0
+                        break
 
                 if self.mode == "mouse" and out:
                     mouse = mouse or AirMouse()
@@ -232,10 +307,9 @@ class StarkMode:
                 frames += 1
                 if now - fps_t >= 1:
                     fps, frames, fps_t = frames / (now - fps_t), 0, now
-                if now - last_emit >= 1 / FPS or events:
+                if now - last_emit >= 1 / 45 or events:   # every tracked frame (the camera gives ~30/s)
                     last_emit = now
-                    small = cv2.resize(frame, (640, 360))
-                    ok, jpg = cv2.imencode(".jpg", small, [cv2.IMWRITE_JPEG_QUALITY, 55])
+                    ok, jpg = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 62])
                     bus.emit("stark", mode=self.mode, hands=out, events=events, fps=round(fps, 1),
                              frame=base64.b64encode(jpg.tobytes()).decode() if ok else "")
         except Exception:

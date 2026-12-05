@@ -43,6 +43,7 @@ SETTINGS: dict[str, tuple[str, str, type, bool]] = {
     "code_editor": ("dev", "editor", str, False),
     "morning_briefing": ("assistant", "morning_briefing", bool, False),
     "hud_fullscreen": ("hud", "fullscreen", bool, True),
+    "camera": ("hud", "camera", str, False),   # auto (prefers a plugged-in USB webcam) or a number from list_cameras
     "hud_steps_aside_for_apps": ("hud", "step_aside", bool, False),
     "wake_hotkey": ("hud", "hotkey", str, True),
     "fast_model": ("brain", "fast_model", str, False),

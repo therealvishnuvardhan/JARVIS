@@ -54,7 +54,12 @@ class FakeVID(voiceid.VoiceID):
     """VoiceID without the model: the 'audio' is already a voiceprint."""
     def __init__(self, threshold=0.55):
         self.threshold, self.margin, self.last_others = threshold, voiceid.IMPOSTOR_MARGIN, -1.0
+        self.model = self.wanted = "wespeaker"
+        self._fixed_threshold = threshold
         self.reload()
+
+    def enroll_models(self):
+        return [self.model]
 
     def embed(self, audio):
         v = np.asarray(audio[:4], dtype=np.float32)
@@ -150,3 +155,15 @@ def test_roles_limit_actions(monkeypatch):
     assert gate.check(hello, {})[0]
     ok, why = gate.check(close, {"name": "x"})
     assert not ok and "guest" in why
+
+
+def test_voiceprints_are_kept_per_model(voices_dir):
+    """A print made by one model is meaningless to another: each model has its own file, plus the clips."""
+    vid = FakeVID()
+    vid.enroll("Vishnu", [clip([1, 0, 0, 0]), clip([0.9, 0.1, 0, 0])], "owner")
+    assert "Vishnu" in voiceid.load_profiles("wespeaker")
+    assert voiceid.load_profiles("campplus") == {}          # not enrolled for the new model yet
+    assert (voices_dir / "vishnu.clips.npz").exists()       # kept, so a new model can be enrolled from them
+    assert voiceid.load_profiles("wespeaker")["Vishnu"]["threshold"] is not None
+    assert voiceid.remove_profile("Vishnu")
+    assert not (voices_dir / "vishnu.clips.npz").exists()
